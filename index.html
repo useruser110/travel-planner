@@ -1591,6 +1591,35 @@
             const mapHref = p.mapUrl || mapsSearchUrl(p.name, state.trip.destination);
             const trOptions = TRANSPORTS.map(t => `<option value="${t}" ${p.transportToNext === t ? 'selected' : ''}>${t}</option>`).join('');
 
+            const linkedExpenses = state.expenses.filter(e =>
+              Number(e.day) === ui.selectedDay && (e.placeId === p.id || (!e.placeId && e.title === p.name))
+            );
+            const linkedExpensesHtml = linkedExpenses.length === 0 ? '' : `
+                <div class="ml-5 space-y-1.5 border-l-2 border-[#E8CFC4] pl-3">
+                  ${linkedExpenses.map(e => {
+                    const eCur = getExpenseCurrency(e);
+                    const isKRWItem = eCur === 'KRW';
+                    return `
+                      <div class="flex items-center justify-between gap-2 rounded-xl border border-[#EAE1D5] bg-[#FFFCFA] px-3 py-2 shadow-sm">
+                        <div class="min-w-0">
+                          <div class="flex flex-wrap items-center gap-1">
+                            <span class="rounded bg-[#FBECE6] px-1.5 py-0.5 text-[9px] font-semibold text-[#C25C3B]">${escapeHtml(e.category)}</span>
+                            <span class="rounded ${isKRWItem ? 'bg-[#E8F2EF] text-[#3C6A5E]' : 'bg-[#EBF1F8] text-[#3C6196]'} px-1.5 py-0.5 text-[9px] font-bold">${escapeHtml(eCur)}</span>
+                            <span class="text-[10px] text-[#7C7065]">${escapeHtml(e.method)}</span>
+                          </div>
+                          <p class="mt-0.5 truncate text-xs font-bold text-[#2C2621]">${escapeHtml(e.title)}</p>
+                          ${e.memo ? `<p class="truncate text-[10px] text-[#7C7065]">${escapeHtml(e.memo)}</p>` : ''}
+                        </div>
+                        <div class="flex shrink-0 items-center gap-1.5">
+                          <span class="text-xs font-extrabold text-[#2C2621]">${formatExpenseOriginal(e)}</span>
+                          ${(e.photoId || e.photo) ? `<button type="button" data-sch-exp-photo="${e.id}" title="사진 보기" class="text-[#4A6FA5] hover:opacity-75"><i data-lucide="image" class="h-3.5 w-3.5"></i></button>` : ''}
+                          <button type="button" data-sch-exp-edit="${e.id}" title="지출 수정" class="text-[#6D6257] hover:text-[#2C2621]"><i data-lucide="pencil" class="h-3 w-3"></i></button>
+                        </div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>`;
+
             return `
               <div class="space-y-2">
                 <div class="card p-3.5 ${p.done ? 'opacity-70' : ''}">
@@ -1603,6 +1632,9 @@
                           <span class="rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${st.bg} ${st.text}">${escapeHtml(p.category)}</span>
                         </div>
                         <div class="flex items-center gap-1">
+                          <button type="button" data-sch-expense="${p.id}" title="이 장소 지출 입력" class="flex h-7 items-center gap-0.5 rounded-lg bg-[#FBECE6] px-2 text-[10px] font-bold text-[#C25C3B] hover:opacity-80">
+                            <i data-lucide="wallet" class="h-3 w-3"></i><span>지출</span>
+                          </button>
                           <a href="${escapeHtml(mapHref)}" target="_blank" rel="noopener noreferrer" title="구글맵 열기" class="flex h-7 w-7 items-center justify-center rounded-lg bg-[#EBF1F8] text-[#4A6FA5]">
                             <i data-lucide="map-pin" class="h-3.5 w-3.5"></i>
                           </a>
@@ -1619,6 +1651,7 @@
                     </div>
                   </div>
                 </div>
+                ${linkedExpensesHtml}
 
                 ${nextPlace ? `
                   <div class="ml-4 flex flex-wrap items-center justify-between gap-2 border-l-2 border-dashed border-[#D3C7B8] pl-4 py-1">
@@ -1642,9 +1675,14 @@
         ${timetableHtml}
         <div class="flex items-center justify-between px-1">
           <h2 class="text-sm font-extrabold text-[#2C2621]">DAY${ui.selectedDay} · ${escapeHtml(getDayLabelDate(ui.selectedDay))}</h2>
-          <button type="button" id="sch-btn-add" class="inline-flex items-center gap-1 rounded-full bg-[#2C2621] px-3 py-1.5 text-xs font-bold text-white hover:opacity-90">
-            <i data-lucide="plus" class="h-3.5 w-3.5"></i> 일정 추가
-          </button>
+          <div class="flex items-center gap-1.5">
+            <button type="button" id="sch-btn-expense-day" class="inline-flex items-center gap-1 rounded-full border border-[#E8DFD3] bg-white px-3 py-1.5 text-xs font-bold text-[#C25C3B] hover:bg-[#FBECE6]">
+              <i data-lucide="wallet" class="h-3.5 w-3.5"></i> 지출
+            </button>
+            <button type="button" id="sch-btn-add" class="inline-flex items-center gap-1 rounded-full bg-[#2C2621] px-3 py-1.5 text-xs font-bold text-white hover:opacity-90">
+              <i data-lucide="plus" class="h-3.5 w-3.5"></i> 일정 추가
+            </button>
+          </div>
         </div>
         <div class="space-y-2">${timelineHtml}</div>
       `;
@@ -1657,7 +1695,35 @@
         });
       });
       el.querySelector('#sch-btn-add')?.addEventListener('click', () => openPlaceModal(null, ui.selectedDay));
+      el.querySelector('#sch-btn-expense-day')?.addEventListener('click', () => openExpenseModal(null, { day: ui.selectedDay }));
+      el.querySelectorAll('[data-sch-expense]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const p = state.places.find(x => x.id === btn.dataset.schExpense);
+          if (!p) return;
+          const catMap = { '식당': '식비', '카페·디저트': '식비', '쇼핑': '쇼핑', '장보기': '쇼핑', '관광': '관광', '교통': '교통' };
+          openExpenseModal(null, {
+            title: p.name,
+            category: catMap[p.category] || '기타',
+            day: ui.selectedDay,
+            placeId: p.id
+          });
+        });
+      });
       el.querySelector('#sch-add-here')?.addEventListener('click', () => openPlaceModal(null, ui.selectedDay));
+      el.querySelectorAll('[data-sch-exp-edit]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const target = state.expenses.find(e => e.id === btn.dataset.schExpEdit);
+          if (target) openExpenseModal(target);
+        });
+      });
+      el.querySelectorAll('[data-sch-exp-photo]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const target = state.expenses.find(e => e.id === btn.dataset.schExpPhoto);
+          if (!target) return;
+          const src = target.photoId ? await idbGetPhoto(target.photoId) : target.photo;
+          if (src) openPhotoViewer(src, target.title);
+        });
+      });
       el.querySelectorAll('[data-sch-done]').forEach(chk => {
         chk.addEventListener('change', (e) => {
           const p = state.places.find(x => x.id === e.target.dataset.schDone);
@@ -2416,6 +2482,7 @@
           mapUrl: fd.get('mapUrl').trim(),
           nearby: fd.get('nearby').trim(),
           memo: fd.get('memo').trim(),
+          placeId: ex.placeId || '',
           photoId: finalPhotoId,
           photo: finalInlinePhoto
         };
@@ -2433,12 +2500,23 @@
       });
     }
 
-    function openExpenseModal(existing = null) {
+    function openExpenseModal(existing = null, prefill = null) {
       const isEdit = Boolean(existing);
       const totalDays = Math.max(1, Number(state.trip.days) || 4);
       const localCur = state.trip.currency || 'JPY';
       const localSym = state.trip.currencySymbol || '';
-      const ex = existing || { title: '', currency: localCur, amount: '', method: PAYMENT_METHODS[0], category: EXPENSE_CATEGORIES[0], day: ui.selectedDay, memo: '', photoId: '', photo: '' };
+      const ex = existing || {
+        title: (prefill && prefill.title) || '',
+        currency: (prefill && prefill.currency) || localCur,
+        amount: '',
+        method: PAYMENT_METHODS[0],
+        category: (prefill && prefill.category) || EXPENSE_CATEGORIES[0],
+        day: (prefill && prefill.day !== undefined) ? prefill.day : ui.selectedDay,
+        memo: '',
+        placeId: (prefill && prefill.placeId) || '',
+        photoId: '',
+        photo: ''
+      };
       const initCur = ex.currency || localCur;
       const dayOptions = `<option value="-1" ${Number(ex.day) === -1 ? 'selected' : ''}>사전 지출</option>` + Array.from({ length: totalDays }, (_, i) => `<option value="${i + 1}" ${Number(ex.day) === i + 1 ? 'selected' : ''}>DAY${i + 1}</option>`).join('');
       const currencyOptions = localCur === 'KRW'
