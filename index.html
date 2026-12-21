@@ -139,23 +139,17 @@
   <!-- Bottom Navigation -->
   <nav class="fixed bottom-0 left-0 right-0 z-30 border-t border-[#E8DFD3] bg-white/95 backdrop-blur">
     <div class="mx-auto grid max-w-2xl grid-cols-5 px-1 py-1.5">
-      <button type="button" data-tab="places" class="tab-btn flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-semibold text-[#7C7065] transition hover:bg-[#FAF7F2]">
+      <button type="button" data-tab="home" class="tab-btn active flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-semibold text-[#7C7065] transition hover:bg-[#FAF7F2]">
         <span class="tab-icon-wrap flex h-8 w-12 items-center justify-center rounded-full transition">
-          <i data-lucide="map-pin" class="h-[18px] w-[18px]"></i>
+          <i data-lucide="home" class="h-[18px] w-[18px]"></i>
         </span>
-        <span>장소</span>
+        <span>홈</span>
       </button>
       <button type="button" data-tab="schedule" class="tab-btn flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-semibold text-[#7C7065] transition hover:bg-[#FAF7F2]">
         <span class="tab-icon-wrap flex h-8 w-12 items-center justify-center rounded-full transition">
           <i data-lucide="calendar-clock" class="h-[18px] w-[18px]"></i>
         </span>
         <span>일정</span>
-      </button>
-      <button type="button" data-tab="home" class="tab-btn active flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-semibold text-[#7C7065] transition hover:bg-[#FAF7F2]">
-        <span class="tab-icon-wrap flex h-8 w-12 items-center justify-center rounded-full transition">
-          <i data-lucide="home" class="h-[18px] w-[18px]"></i>
-        </span>
-        <span>홈</span>
       </button>
       <button type="button" data-tab="expenses" class="tab-btn flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-semibold text-[#7C7065] transition hover:bg-[#FAF7F2]">
         <span class="tab-icon-wrap flex h-8 w-12 items-center justify-center rounded-full transition">
@@ -168,6 +162,12 @@
           <i data-lucide="check-square" class="h-[18px] w-[18px]"></i>
         </span>
         <span>할 일</span>
+      </button>
+      <button type="button" data-tab="places" class="tab-btn flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-semibold text-[#7C7065] transition hover:bg-[#FAF7F2]">
+        <span class="tab-icon-wrap flex h-8 w-12 items-center justify-center rounded-full transition">
+          <i data-lucide="map-pin" class="h-[18px] w-[18px]"></i>
+        </span>
+        <span>장소</span>
       </button>
     </div>
   </nav>
@@ -1256,6 +1256,142 @@
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
+
+    const DEST_COORDS = {
+      '삿포로': { lat: 43.0618, lon: 141.3545 },
+      'sapporo': { lat: 43.0618, lon: 141.3545 },
+      '도쿄': { lat: 35.6762, lon: 139.6503 },
+      'tokyo': { lat: 35.6762, lon: 139.6503 },
+      '오사카': { lat: 34.6937, lon: 135.5023 },
+      'osaka': { lat: 34.6937, lon: 135.5023 },
+      '교토': { lat: 35.0116, lon: 135.7681 },
+      'kyoto': { lat: 35.0116, lon: 135.7681 },
+      '후쿠오카': { lat: 33.5902, lon: 130.4017 },
+      'fukuoka': { lat: 33.5902, lon: 130.4017 },
+      '오키나와': { lat: 26.2124, lon: 127.6809 },
+      'okinawa': { lat: 26.2124, lon: 127.6809 },
+      '나고야': { lat: 35.1815, lon: 136.9066 },
+      '제주': { lat: 33.4996, lon: 126.5312 },
+      '제주도': { lat: 33.4996, lon: 126.5312 },
+      '서울': { lat: 37.5665, lon: 126.9780 },
+      '부산': { lat: 35.1796, lon: 129.0756 },
+      '타이베이': { lat: 25.0330, lon: 121.5654 },
+      '방콕': { lat: 13.7563, lon: 100.5018 },
+      '다낭': { lat: 16.0544, lon: 108.2022 }
+    };
+    const weatherCache = {};
+
+    function wmoToInfo(code) {
+      if (code === 0) return { label: '맑음', icon: 'sun' };
+      if (code === 1 || code === 2) return { label: '구름 조금', icon: 'cloud-sun' };
+      if (code === 3) return { label: '흐림', icon: 'cloud' };
+      if (code === 45 || code === 48) return { label: '안개', icon: 'cloud-fog' };
+      if (code >= 51 && code <= 67) return { label: '비', icon: 'cloud-rain' };
+      if (code >= 71 && code <= 77) return { label: '눈', icon: 'snowflake' };
+      if (code >= 80 && code <= 82) return { label: '소나기', icon: 'cloud-rain' };
+      if (code >= 85 && code <= 86) return { label: '눈보라', icon: 'snowflake' };
+      if (code >= 95) return { label: '뇌우', icon: 'cloud-lightning' };
+      return { label: '보통', icon: 'cloud-sun' };
+    }
+
+    function getTripDayIsoDate(dayNum) {
+      if (!state.trip.startDate) return '';
+      const d = new Date(state.trip.startDate + 'T00:00:00');
+      if (isNaN(d.getTime())) return '';
+      d.setDate(d.getDate() + (dayNum - 1));
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
+    async function resolveDestCoords(dest) {
+      const q = (dest || '').trim();
+      if (!q) return { lat: 43.0618, lon: 141.3545, name: '삿포로' };
+      const low = q.toLowerCase();
+      for (const [k, v] of Object.entries(DEST_COORDS)) {
+        if (low.includes(k)) return { ...v, name: q };
+      }
+      const res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=1&language=ko&format=json`);
+      const json = await res.json();
+      if (json && json.results && json.results.length > 0) {
+        const r = json.results[0];
+        return { lat: r.latitude, lon: r.longitude, name: r.name || q };
+      }
+      return null;
+    }
+
+    async function loadHomeWeather(force = false) {
+      const badgeEl = document.getElementById('weather-badge');
+      const detailEl = document.getElementById('weather-detail');
+      const tempEl = document.getElementById('weather-temp');
+      const cardEl = document.getElementById('home-weather-card');
+      if (!badgeEl || !detailEl || !tempEl || !cardEl) return;
+
+      const dest = (state.trip.destination || state.trip.title || '삿포로').trim();
+      const cacheKey = dest.toLowerCase();
+      const targetIso = getTripDayIsoDate(ui.selectedDay);
+
+      function paint(data) {
+        const daily = data.daily;
+        const idx = (daily && Array.isArray(daily.time) && targetIso) ? daily.time.indexOf(targetIso) : -1;
+        const iconWrap = cardEl.querySelector('i[data-lucide], svg');
+        if (idx >= 0) {
+          const info = wmoToInfo(daily.weather_code[idx]);
+          const maxT = Math.round(daily.temperature_2m_max[idx]);
+          const minT = Math.round(daily.temperature_2m_min[idx]);
+          const pop = daily.precipitation_probability_max ? daily.precipitation_probability_max[idx] : null;
+          badgeEl.textContent = `DAY${ui.selectedDay} 예보`;
+          badgeEl.className = 'rounded bg-[#E8F2EF] px-1.5 py-0.5 text-[10px] font-bold text-[#3C6A5E]';
+          tempEl.textContent = `${maxT}°`;
+          detailEl.textContent = `${info.label} · 최저 ${minT}° / 최고 ${maxT}°${pop !== null ? ` · 강수 ${pop}%` : ''}`;
+          if (iconWrap && iconWrap.parentElement) {
+            iconWrap.parentElement.innerHTML = `<i data-lucide="${info.icon}" class="h-5 w-5"></i>`;
+            if (window.lucide) lucide.createIcons();
+          }
+        } else {
+          const cur = data.current || {};
+          const info = wmoToInfo(cur.weather_code);
+          const curT = typeof cur.temperature_2m === 'number' ? Math.round(cur.temperature_2m) : '--';
+          const todayMax = daily && daily.temperature_2m_max ? Math.round(daily.temperature_2m_max[0]) : null;
+          const todayMin = daily && daily.temperature_2m_min ? Math.round(daily.temperature_2m_min[0]) : null;
+          badgeEl.textContent = targetIso ? '현재 날씨 · 예보 대기' : '현재 현지';
+          badgeEl.className = 'rounded bg-[#EBF1F8] px-1.5 py-0.5 text-[10px] font-bold text-[#3C6196]';
+          tempEl.textContent = `${curT}°`;
+          detailEl.textContent = `${info.label}${todayMin !== null && todayMax !== null ? ` · 오늘 ${todayMin}°/${todayMax}°` : ''}`;
+          if (iconWrap && iconWrap.parentElement) {
+            iconWrap.parentElement.innerHTML = `<i data-lucide="${info.icon}" class="h-5 w-5"></i>`;
+            if (window.lucide) lucide.createIcons();
+          }
+        }
+      }
+
+      if (!force && weatherCache[cacheKey] && Date.now() - weatherCache[cacheKey].ts < 15 * 60 * 1000) {
+        paint(weatherCache[cacheKey].data);
+        return;
+      }
+
+      badgeEl.textContent = '불러오는 중';
+      try {
+        const coords = await resolveDestCoords(dest);
+        if (!coords) {
+          badgeEl.textContent = '위치 미확인';
+          detailEl.textContent = '설정에서 여행지 이름을 영문/도시명으로 입력해 보세요.';
+          return;
+        }
+        const url = `https://api.open-meteo.com/v1/forecast?latitude=${coords.lat}&longitude=${coords.lon}&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=16`;
+        const res = await fetch(url);
+        if (!res.ok) throw new Error('weather fetch failed');
+        const data = await res.json();
+        weatherCache[cacheKey] = { ts: Date.now(), data };
+        paint(data);
+      } catch (err) {
+        badgeEl.textContent = '오프라인';
+        badgeEl.className = 'rounded bg-[#FBECE6] px-1.5 py-0.5 text-[10px] font-bold text-[#B85450]';
+        detailEl.textContent = '날씨를 불러오지 못했어요. 새로고침을 눌러주세요.';
+      }
+    }
+
     /* ---------------- TAB 1: HOME ---------------- */
     function renderHome() {
       const el = document.getElementById('view-home');
@@ -1337,25 +1473,26 @@
           }).join('');
 
       el.innerHTML = `
-        <!-- Quick Overview Strip -->
-        <div class="grid grid-cols-3 gap-2.5">
-          <button type="button" data-go-tab="places" class="card p-3 text-left transition hover:border-[#D97757]/50">
-            <div class="text-[11px] font-medium text-[#7C7065]">저장 장소</div>
-            <div class="mt-1 text-lg font-extrabold text-[#2C2621]">${state.places.filter(p => !p.hidden).length}<span class="ml-0.5 text-xs font-semibold text-[#7C7065]">곳</span></div>
-          </button>
-          <button type="button" data-go-tab="expenses" class="card p-3 text-left transition hover:border-[#D97757]/50">
-            <div class="text-[11px] font-medium text-[#7C7065]">예산 사용</div>
-            <div class="mt-1 text-lg font-extrabold text-[#D97757]">${budgetPct}<span class="ml-0.5 text-xs font-semibold text-[#7C7065]">%</span></div>
-            <div class="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[#F4EFE7]">
-              <div class="h-full rounded-full bg-[#D97757]" style="width:${budgetPct}%"></div>
+        <!-- Weather Widget -->
+        <div id="home-weather-card" class="card flex items-center justify-between gap-3 px-4 py-3.5">
+          <div class="flex min-w-0 items-center gap-3">
+            <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#EBF1F8] text-[#4A6FA5]">
+              <i data-lucide="cloud-sun" class="h-5 w-5"></i>
             </div>
-            ${totalSpentKRWHome > 0 ? `<div class="mt-1 truncate text-[10px] font-semibold text-[#4F7A6E]">KRW ₩${Math.round(totalSpentKRWHome).toLocaleString('ko-KR')}</div>` : ''}
-          </button>
-          <button type="button" data-go-tab="todo" class="card p-3 text-left transition hover:border-[#D97757]/50">
-            <div class="text-[11px] font-medium text-[#7C7065]">남은 할 일</div>
-            <div class="mt-1 text-lg font-extrabold text-[#4F7A6E]">${remainTodo}<span class="ml-0.5 text-xs font-semibold text-[#7C7065]">개</span></div>
-            <div class="mt-0.5 text-[10px] text-[#7C7065]">쇼핑 ${shopDone}/${shopTotal}</div>
-          </button>
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="truncate text-xs font-extrabold text-[#2C2621]">${escapeHtml(state.trip.destination || state.trip.title || '여행지')} 날씨</span>
+                <span id="weather-badge" class="rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">불러오는 중</span>
+              </div>
+              <p id="weather-detail" class="mt-0.5 truncate text-xs text-[#6D6257]">날씨 정보를 가져오고 있어요…</p>
+            </div>
+          </div>
+          <div class="flex shrink-0 items-center gap-2">
+            <div id="weather-temp" class="text-right text-lg font-extrabold text-[#2C2621]">--°</div>
+            <button type="button" id="btn-refresh-weather" title="날씨 새로고침" class="flex h-8 w-8 items-center justify-center rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] text-[#6D6257] hover:bg-[#F4EFE7]">
+              <i data-lucide="refresh-cw" class="h-3.5 w-3.5"></i>
+            </button>
+          </div>
         </div>
 
         <!-- Day Selector -->
@@ -1432,6 +1569,8 @@
         btn.addEventListener('click', () => switchTab(btn.dataset.goTab));
       });
       el.querySelector('#home-open-settings-btn')?.addEventListener('click', openSettingsModal);
+      el.querySelector('#btn-refresh-weather')?.addEventListener('click', () => loadHomeWeather(true));
+      loadHomeWeather(false);
     }
 
     /* ---------------- TAB 2: PLACES ---------------- */
@@ -1634,12 +1773,7 @@
         return `<button type="button" data-sch-day="${d}" class="shrink-0 rounded-2xl px-3.5 py-2 text-xs font-bold transition ${active ? 'bg-[#D97757] text-white shadow-sm' : 'border border-[#E8DFD3] bg-white text-[#6D6257] hover:bg-[#F4EFE7]'}">DAY${d} <span class="ml-0.5 opacity-80">${cnt}곳</span></button>`;
       }).join('');
 
-      const timetableHtml = (state.trip.timetableUrl && (ui.selectedDay === 1 || ui.selectedDay === totalDays)) ? `
-        <a href="${escapeHtml(state.trip.timetableUrl)}" target="_blank" rel="noopener noreferrer" class="flex items-center justify-between rounded-2xl border border-[#C9D8EB] bg-[#EBF1F8] px-4 py-3 text-xs font-bold text-[#3C6196] transition hover:opacity-90">
-          <span class="inline-flex items-center gap-2"><i data-lucide="train-track" class="h-4 w-4"></i>${escapeHtml(state.trip.timetableLabel || '공식 교통 시간표 열기')}</span>
-          <i data-lucide="external-link" class="h-3.5 w-3.5"></i>
-        </a>
-      ` : '';
+      const timetableHtml = '';
 
       const timelineHtml = dayPlaces.length === 0
         ? `<div class="card py-12 text-center text-sm text-[#7C7065]">
@@ -2522,6 +2656,7 @@
       document.getElementById('m-cancel').addEventListener('click', closeModal);
       document.getElementById('m-place-form').addEventListener('submit', async (e) => {
         e.preventDefault();
+        try {
         const fd = new FormData(e.target);
         let finalPhotoId = pendingPlacePhotoId;
         let finalInlinePhoto = removePlacePhoto ? '' : (p.photo || '');
@@ -2557,7 +2692,19 @@
         if (!data.name) return;
         state.trip.lastPlaceCategory = data.category;
         if (isEdit) {
+          const prevTime = existing.time || '';
           Object.assign(existing, data);
+          if (existing.daySlots && typeof existing.daySlots === 'object') {
+            if (defaultDay > 0 && existing.daySlots[defaultDay]) {
+              existing.daySlots[defaultDay].time = data.time;
+            } else if (data.time !== prevTime) {
+              selectedDays.forEach(d => {
+                if (existing.daySlots[d] && (existing.daySlots[d].time || '') === prevTime) {
+                  existing.daySlots[d].time = data.time;
+                }
+              });
+            }
+          }
           showToast('장소 정보를 수정했어요');
         } else {
           state.places.push({ id: uid('p'), ...data, done: false, hidden: false, transportToNext: '도보', noteToNext: '' });
@@ -2566,6 +2713,10 @@
         saveState();
         closeModal();
         renderAll();
+        } catch (err) {
+          console.error('place save error:', err);
+          showToast('저장 오류: ' + (err && err.message ? err.message : '다시 시도해 주세요'));
+        }
       });
     }
 
@@ -2919,7 +3070,7 @@
       const t = state.trip;
       openModal(`
         <div class="mb-4 flex items-center justify-between">
-          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정</h3>
+          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v22</span></h3>
           <button type="button" id="m-close" class="text-[#7C7065]"><i data-lucide="x" class="h-5 w-5"></i></button>
         </div>
         <form id="m-set-form" class="space-y-3 text-xs">
@@ -2954,20 +3105,9 @@
               </select>
             </div>
           </div>
-          <div class="grid grid-cols-2 gap-2.5">
-            <div>
-              <label class="mb-1 block font-bold text-[#5C5148]">전체 예산</label>
-              <input name="totalBudget" type="number" step="any" value="${Number(t.totalBudget) || 0}" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-3 py-2 text-sm outline-none" />
-            </div>
-            <div>
-              <label class="mb-1 block font-bold text-[#5C5148]">수동 환율 (1통화 → 원)</label>
-              <input name="fxRate" type="number" step="0.0001" value="${Number(t.fxRate) || 1}" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-3 py-2 text-sm outline-none" />
-            </div>
-          </div>
           <div>
-            <label class="mb-1 block font-bold text-[#5C5148]">교통 시간표 링크 (선택)</label>
-            <input name="timetableLabel" value="${escapeHtml(t.timetableLabel || '')}" placeholder="버튼 이름" class="mb-1.5 w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-3 py-2 text-sm outline-none" />
-            <input name="timetableUrl" value="${escapeHtml(t.timetableUrl || '')}" placeholder="https://..." class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-3 py-2 text-sm outline-none" />
+            <label class="mb-1 block font-bold text-[#5C5148]">수동 환율 (1통화 → 원)</label>
+            <input name="fxRate" type="number" step="0.0001" value="${Number(t.fxRate) || 1}" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-3 py-2 text-sm outline-none" />
           </div>
           <div class="flex flex-wrap items-center justify-between gap-2 border-t border-[#EAE1D5] pt-3">
             <button type="button" id="m-new-blank" class="text-xs font-bold text-[#B85450] hover:underline">빈 여행 새로 시작</button>
@@ -3011,11 +3151,8 @@
         state.trip.startDate = fd.get('startDate');
         state.trip.currency = cur;
         state.trip.currencySymbol = symMap[cur] || '';
-        state.trip.totalBudget = Number(fd.get('totalBudget')) || 0;
         state.trip.fxRate = cur === 'KRW' ? 1 : (Number(fd.get('fxRate')) || 1);
         state.trip.fxUpdated = '직접 입력';
-        state.trip.timetableLabel = fd.get('timetableLabel').trim();
-        state.trip.timetableUrl = fd.get('timetableUrl').trim();
         state.trip.isSample = false;
         saveState();
         closeModal();
