@@ -15,6 +15,8 @@
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -226,10 +228,136 @@
       return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
     }
 
-    function mapsDirUrl(origin, dest, destination = '') {
+    function mapsDirUrl(origin, dest, destination = '', travelMode = '') {
       const o = destination ? `${destination} ${origin}` : origin;
       const d = destination ? `${destination} ${dest}` : dest;
-      return `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(o)}&destination=${encodeURIComponent(d)}`;
+      const modeParam = travelMode ? `&travelmode=${encodeURIComponent(travelMode)}` : '';
+      return `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(o)}&destination=${encodeURIComponent(d)}${modeParam}`;
+    }
+
+    const placeCoordCache = {};
+    const osrmCache = {};
+    let homeMapInstance = null;
+
+    function extractCoordsFromUrl(url) {
+      if (!url) return null;
+      const m1 = String(url).match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
+      if (m1) return { lat: Number(m1[1]), lon: Number(m1[2]) };
+      const m2 = String(url).match(/[?&]q=(-?\d+\.\d+),(-?\d+\.\d+)/);
+      if (m2) return { lat: Number(m2[1]), lon: Number(m2[2]) };
+      return null;
+    }
+
+    async function resolvePlaceCoords(p) {
+      if (!p) return null;
+      if (typeof p.lat === 'number' && typeof p.lng === 'number') return { lat: p.lat, lon: p.lng };
+      if (typeof p.lat === 'number' && typeof p.lon === 'number') return { lat: p.lat, lon: p.lon };
+      const fromUrl = extractCoordsFromUrl(p.mapUrl);
+      if (fromUrl) return fromUrl;
+      const dest = (state.trip.destination || '').trim();
+      const q = `${p.name || ''} ${p.area || ''} ${dest}`.trim();
+      if (!q) return null;
+      const key = q.toLowerCase();
+      if (placeCoordCache[key] !== undefined) return placeCoordCache[key];
+      try {
+        const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`, {
+          headers: { 'Accept-Language': 'ko,en' }
+        });
+        if (!res.ok) { placeCoordCache[key] = null; return null; }
+        const arr = await res.json();
+        if (Array.isArray(arr) && arr.length > 0) {
+          const out = { lat: Number(arr[0].lat), lon: Number(arr[0].lon) };
+          placeCoordCache[key] = out;
+          return out;
+        }
+      } catch (_) {}
+      placeCoordCache[key] = null;
+      return null;
+    }
+
+    async function fetchOsrmLeg(fromPlace, toPlace, transport) {
+      const profile = transport === '도보' ? 'foot' : (transport === '직접운전' || transport === '택시' ? 'driving' : '');
+      if (!profile) return null;
+      const c1 = await resolvePlaceCoords(fromPlace);
+      const c2 = await resolvePlaceCoords(toPlace);
+      if (!c1 || !c2) return null;
+      const key = `${profile}:${c1.lat.toFixed(4)},${c1.lon.toFixed(4)}->${c2.lat.toFixed(4)},${c2.lon.toFixed(4)}`;
+      if (osrmCache[key]) return osrmCache[key];
+      try {
+        const res = await fetch(`https://router.project-osrm.org/route/v1/${profile}/${c1.lon},${c1.lat};${c2.lon},${c2.lat}?overview=false`);
+        if (!res.ok) return null;
+        const data = await res.json();
+        if (data && data.routes && data.routes[0]) {
+          const r = data.routes[0];
+          const km = r.distance / 1000;
+          const min = Math.max(1, Math.round(r.duration / 60));
+          const distStr = km < 1 ? `${Math.round(r.distance)}m` : `${km.toFixed(1)}km`;
+          const text = `${distStr} · 약 ${min}분`;
+          osrmCache[key] = { text, km, min };
+          return osrmCache[key];
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    async function renderHomeMiniMap() {
+      const wrap = document.getElementById('home-mini-map');
+      const note = document.getElementById('home-map-note');
+      if (!wrap || !window.L) return;
+      if (homeMapInstance) {
+        homeMapInstance.remove();
+        homeMapInstance = null;
+      }
+      const dayPlaces = getDayPlaces(ui.selectedDay);
+      if (dayPlaces.length === 0) {
+        if (note) note.textContent = '이 날짜에 일정이 없어요.';
+        return;
+      }
+      const resolved = [];
+      for (let i = 0; i < dayPlaces.length; i++) {
+        const c = await resolvePlaceCoords(dayPlaces[i]);
+        if (c) resolved.push({ idx: i + 1, place: dayPlaces[i], ...c });
+      }
+      if (!document.getElementById('home-mini-map')) return;
+      if (resolved.length === 0) {
+        if (note) note.textContent = '좌표를 찾지 못했어요. 지도 핀으로 이동하려면 각 장소의 구글맵 버튼을 눌러주세요.';
+        return;
+      }
+      homeMapInstance = L.map(wrap, { zoomControl: true, attributionControl: false });
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18 }).addTo(homeMapInstance);
+
+      const bounds = [];
+      resolved.forEach(item => {
+        bounds.push([item.lat, item.lon]);
+        const markerIcon = L.divIcon({
+          className: '',
+          html: `<div style="width:24px;height:24px;border-radius:9999px;background:#D97757;color:#fff;font-weight:800;font-size:11px;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.22);">${item.idx}</div>`,
+          iconSize: [24, 24],
+          iconAnchor: [12, 12]
+        });
+        L.marker([item.lat, item.lon], { icon: markerIcon })
+          .addTo(homeMapInstance)
+          .bindPopup(`<b>${item.idx}. ${escapeHtml(item.place.name)}</b>`);
+      });
+
+      // Draw dashed route lines between consecutive resolved places, SKIPPING airplane segments!
+      for (let i = 0; i < resolved.length - 1; i++) {
+        const a = resolved[i];
+        const b = resolved[i + 1];
+        if ((a.place.transportToNext || '') === '비행기') continue;
+        L.polyline([[a.lat, a.lon], [b.lat, b.lon]], {
+          color: '#4A6FA5',
+          weight: 3,
+          dashArray: '6,6',
+          opacity: 0.85
+        }).addTo(homeMapInstance);
+      }
+      if (bounds.length === 1) {
+        homeMapInstance.setView(bounds[0], 14);
+      } else {
+        homeMapInstance.fitBounds(bounds, { padding: [26, 26] });
+      }
+      if (note) note.textContent = `DAY${ui.selectedDay} · ${resolved.length}/${dayPlaces.length}곳 표시 (비행기 구간 제외)`;
     }
 
     function defaultSampleData() {
@@ -1533,6 +1661,17 @@
             </div>
           </div>
 
+          ${dayPlaces.length > 0 ? `
+          <div class="border-b border-[#EAE1D5] bg-[#FAF7F2] px-4 py-3">
+            <div class="mb-2 flex items-center justify-between gap-2">
+              <span class="inline-flex items-center gap-1.5 text-xs font-bold text-[#2C2621]">
+                <i data-lucide="map" class="h-3.5 w-3.5 text-[#4A6FA5]"></i>DAY${ui.selectedDay} 동선 지도
+              </span>
+              <span id="home-map-note" class="text-[10px] font-semibold text-[#7C7065]">동선을 불러오는 중…</span>
+            </div>
+            <div id="home-mini-map" class="h-48 w-full overflow-hidden rounded-2xl border border-[#E8DFD3] bg-[#EAE1D5]/40"></div>
+          </div>` : ''}
+
           <div class="dot-grid p-4">
             ${routeHtml}
           </div>
@@ -1576,6 +1715,7 @@
       el.querySelector('#home-open-settings-btn')?.addEventListener('click', openSettingsModal);
       el.querySelector('#btn-refresh-weather')?.addEventListener('click', () => loadHomeWeather(true));
       loadHomeWeather(false);
+      if (dayPlaces.length > 0) renderHomeMiniMap();
     }
 
     /* ---------------- TAB 2: PLACES ---------------- */
@@ -1861,15 +2001,23 @@
 
                 ${nextPlace ? `
                   <div class="ml-4 flex flex-wrap items-center justify-between gap-2 border-l-2 border-dashed border-[#D3C7B8] pl-4 py-1">
-                    <div class="flex items-center gap-2 text-xs">
+                    <div class="flex flex-wrap items-center gap-1.5 text-xs">
                       <select data-sch-tr="${p.id}" class="rounded-lg border border-[#E8DFD3] bg-white px-2 py-1 text-xs font-semibold text-[#5C5148] outline-none">
                         ${trOptions}
                       </select>
-                      <input type="text" data-sch-note="${p.id}" value="${escapeHtml(p.noteToNext || '')}" placeholder="이동 시간/메모" class="w-36 rounded-lg border border-[#E8DFD3] bg-white px-2 py-1 text-xs text-[#5C5148] outline-none sm:w-44" />
+                      <span data-osrm-leg="${p.id}" data-osrm-to="${nextPlace.id}" data-osrm-mode="${escapeHtml(p.transportToNext || '도보')}" class="hidden rounded-md bg-[#E8F2EF] px-1.5 py-0.5 text-[10px] font-bold text-[#3C6A5E]"></span>
+                      <input type="text" data-sch-note="${p.id}" value="${escapeHtml(p.noteToNext || '')}" placeholder="이동 시간/메모" class="w-32 rounded-lg border border-[#E8DFD3] bg-white px-2 py-1 text-xs text-[#5C5148] outline-none sm:w-40" />
                     </div>
-                    <a href="${escapeHtml(mapsDirUrl(p.name, nextPlace.name, state.trip.destination))}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 rounded-lg bg-[#EBF1F8] px-2.5 py-1 text-[11px] font-bold text-[#3C6196] hover:opacity-80">
-                      경로 <i data-lucide="arrow-up-right" class="h-3 w-3"></i>
-                    </a>
+                    <div class="flex items-center gap-1">
+                      ${['지하철', '버스', 'JR열차'].includes(p.transportToNext) ? `
+                        <a href="${escapeHtml(mapsDirUrl(p.name, nextPlace.name, state.trip.destination, 'transit'))}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 rounded-lg bg-[#FBECE6] px-2.5 py-1 text-[11px] font-bold text-[#C25C3B] hover:opacity-80">
+                          실시간 차편 <i data-lucide="clock" class="h-3 w-3"></i>
+                        </a>
+                      ` : ''}
+                      <a href="${escapeHtml(mapsDirUrl(p.name, nextPlace.name, state.trip.destination, p.transportToNext === '도보' ? 'walking' : (p.transportToNext === '직접운전' || p.transportToNext === '택시' ? 'driving' : '')))}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 rounded-lg bg-[#EBF1F8] px-2.5 py-1 text-[11px] font-bold text-[#3C6196] hover:opacity-80">
+                        경로 <i data-lucide="arrow-up-right" class="h-3 w-3"></i>
+                      </a>
+                    </div>
                   </div>
                 ` : ''}
               </div>
@@ -2043,7 +2191,9 @@
           if (!p) return;
           setPlaceDaySlot(p, ui.selectedDay, { transportToNext: e.target.value });
           saveState();
+          renderSchedule();
           renderHome();
+          if (window.lucide) lucide.createIcons();
         });
       });
       el.querySelectorAll('[data-sch-note]').forEach(inp => {
@@ -2060,6 +2210,18 @@
           const p = state.places.find(x => x.id === btn.dataset.schEdit);
           if (p) openPlaceModal(p, ui.selectedDay);
         });
+      });
+      el.querySelectorAll('[data-osrm-leg]').forEach(async (pill) => {
+        const mode = pill.dataset.osrmMode;
+        if (!['도보', '직접운전', '택시'].includes(mode)) return;
+        const pFrom = state.places.find(x => x.id === pill.dataset.osrmLeg);
+        const pTo = state.places.find(x => x.id === pill.dataset.osrmTo);
+        if (!pFrom || !pTo) return;
+        const leg = await fetchOsrmLeg(pFrom, pTo, mode);
+        if (leg && pill.isConnected) {
+          pill.textContent = leg.text;
+          pill.classList.remove('hidden');
+        }
       });
       el.querySelectorAll('[data-sch-remove]').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -3246,7 +3408,7 @@
       const t = state.trip;
       openModal(`
         <div class="mb-4 flex items-center justify-between">
-          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v23</span></h3>
+          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v24</span></h3>
           <button type="button" id="m-close" class="text-[#7C7065]"><i data-lucide="x" class="h-5 w-5"></i></button>
         </div>
         <form id="m-set-form" class="space-y-3 text-xs">
@@ -3285,6 +3447,12 @@
             <label class="mb-1 block font-bold text-[#5C5148]">수동 환율 (1통화 → 원)</label>
             <input name="fxRate" type="number" step="0.0001" value="${Number(t.fxRate) || 1}" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-3 py-2 text-sm outline-none" />
           </div>
+          <div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#DAE9E4] bg-[#F2F8F6] px-3 py-2.5">
+            <span class="text-[11px] font-bold text-[#2F5E52]">친구에게 일정만 공유하기</span>
+            <button type="button" id="m-share-no-exp" class="inline-flex items-center gap-1 rounded-xl bg-[#4F7A6E] px-3 py-1.5 text-[11px] font-bold text-white hover:opacity-90">
+              <i data-lucide="share-2" class="h-3.5 w-3.5"></i>지출 제외 파일 저장
+            </button>
+          </div>
           <div class="flex flex-wrap items-center justify-between gap-2 border-t border-[#EAE1D5] pt-3">
             <button type="button" id="m-new-blank" class="text-xs font-bold text-[#B85450] hover:underline">빈 여행 새로 시작</button>
             <div class="flex gap-2">
@@ -3296,6 +3464,25 @@
       `);
       document.getElementById('m-close').addEventListener('click', closeModal);
       document.getElementById('m-cancel').addEventListener('click', closeModal);
+      document.getElementById('m-share-no-exp')?.addEventListener('click', () => {
+        const shareObj = {
+          trip: { ...state.trip, cashAllocated: 0, transitAllocated: 0, cardAllocated: 0, totalBudget: 0 },
+          places: state.places.map(({ photoId, photo, ...rest }) => rest),
+          expenses: [],
+          todos: state.todos.map(x => ({ ...x })),
+          shopping: state.shopping.map(x => ({ ...x }))
+        };
+        const blob = new Blob([JSON.stringify(shareObj, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a');
+        const safeName = (state.trip.title || 'travel').replace(/[\\/:*?"<>|]/g, '_');
+        a.href = URL.createObjectURL(blob);
+        a.download = `${safeName}_일정공유_지출제외.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        showToast('지출을 제외한 공유 파일을 저장했어요');
+      });
       document.getElementById('m-new-blank').addEventListener('click', () => {
         openConfirmModal('빈 여행으로 새로 시작할까요?', '현재 샘플/저장 데이터가 초기화됩니다. 필요하다면 먼저 백업(다운로드 아이콘)해 주세요.', () => {
           const idx = store.trips.findIndex(t => t.id === state.id);
