@@ -179,10 +179,10 @@
   <div id="toast-root" class="pointer-events-none fixed bottom-24 left-1/2 z-[60] hidden -translate-x-1/2 rounded-full bg-[#2C2621] px-4 py-2 text-xs font-semibold text-white shadow-lg"></div>
 
   <script>
-    const STORAGE_KEY = 'my_travel_planner_v1';
-    const CATEGORIES = ['식당', '카페·디저트', '쇼핑', '장보기', '관광'];
-    const EXPENSE_CATEGORIES = ['식비', '교통', '쇼핑', '숙박', '입장·체험', '기타'];
-    const PAYMENT_METHODS = ['현금', '교통카드', '카드'];
+    const STORAGE_KEY = 'my_travel_planner_v2';
+    const CATEGORIES = ['식당', '카페·디저트', '쇼핑', '장보기', '관광', '교통'];
+    const EXPENSE_CATEGORIES = ['식비', '교통', '쇼핑', '선물', '숙박', '관광', '기타'];
+    const PAYMENT_METHODS = ['카드', '현금', '교통카드'];
     const TRANSPORTS = ['도보', '지하철', '버스', '택시', 'JR열차'];
 
     const CAT_STYLE = {
@@ -190,7 +190,8 @@
       '카페·디저트': { bg: 'bg-[#FDF5E6]', text: 'text-[#A6701A]' },
       '쇼핑': { bg: 'bg-[#F1EAF8]', text: 'text-[#6D4EA1]' },
       '장보기': { bg: 'bg-[#E8F2EF]', text: 'text-[#3C6A5E]' },
-      '관광': { bg: 'bg-[#EBF1F8]', text: 'text-[#3C6196]' }
+      '관광': { bg: 'bg-[#EBF1F8]', text: 'text-[#3C6196]' },
+      '교통': { bg: 'bg-[#E6F4F1]', text: 'text-[#2F6F68]' }
     };
 
     const TRANSPORT_ICON = {
@@ -227,68 +228,380 @@
 
     function defaultSampleData() {
       return {
-        trip: {
-          title: '삿포로 3박 4일',
-          destination: '삿포로',
-          startDate: '2026-12-28',
-          days: 4,
-          currency: 'JPY',
-          currencySymbol: '¥',
-          fxRate: 8.31,
-          fxUpdated: '2026-12-21 기준 (기본값)',
-          totalBudget: 120000,
-          cashAllocated: 50000,
-          cardAllocated: 60000,
-          transitAllocated: 10000,
-          timetableLabel: 'JR 시간표 (신치토세공항 → 삿포로)',
-          timetableUrl: 'https://www.jrhokkaido.co.jp/global/korean/index.html',
-          isSample: true
-        },
-        places: [
-          { id: 'p1', name: '신치토세 공항', category: '관광', area: '치토세', walkMin: 45, memo: '입국 후 JR 쾌속 에어포트 탑승', mapUrl: '', day: 1, time: '12:00', done: false, hidden: false, transportToNext: 'JR열차', noteToNext: '공항 → 삿포로역 약 37분', nearby: '라멘 도장' },
-          { id: 'p2', name: '삿포로역 숙소 체크인', category: '관광', area: '삿포로역', walkMin: 0, memo: '짐 보관 후 바로 출발', mapUrl: '', day: 1, time: '14:00', done: false, hidden: false, transportToNext: '도보', noteToNext: '약 12분', nearby: '다이마루' },
-          { id: 'p3', name: '오도리 공원', category: '관광', area: '오도리', walkMin: 10, memo: '화이트 일루미네이션 저녁 산책', mapUrl: '', day: 1, time: '16:30', done: false, hidden: false, transportToNext: '도보', noteToNext: '약 8분', nearby: 'TV타워' },
-          { id: 'p4', name: '스스키노 스프카레', category: '식당', area: '스스키노', walkMin: 7, memo: '대기 길 수 있어 미리 방문', mapUrl: '', day: 1, time: '18:30', done: false, hidden: false, transportToNext: '도보', noteToNext: '', nearby: '돈키호테' },
-
-          { id: 'p5', name: '오타루 운하', category: '관광', area: '오타루', walkMin: 55, memo: '해질 무렵 야경 포인트', mapUrl: '', day: 2, time: '11:00', done: false, hidden: false, transportToNext: '도보', noteToNext: '약 10분', nearby: '유리공방' },
-          { id: 'p6', name: '르타오 본점', category: '카페·디저트', area: '오타루', walkMin: 60, memo: '더블 프로마쥬 치즈케이크', mapUrl: '', day: 2, time: '14:00', done: false, hidden: false, transportToNext: 'JR열차', noteToNext: '오타루 → 삿포로 복귀', nearby: '오르골당' },
-
-          { id: 'p7', name: '니조 시장', category: '식당', area: '오도리', walkMin: 9, memo: '아침 카이센동 먹기', mapUrl: '', day: 3, time: '09:30', done: false, hidden: false, transportToNext: '도보', noteToNext: '약 7분', nearby: '다누키코지' },
-          { id: 'p8', name: '다이마루 후지 센트럴', category: '쇼핑', area: '오도리', walkMin: 6, memo: '문구·다이어리 쇼핑', mapUrl: '', day: 3, time: '11:30', done: false, hidden: false, transportToNext: '도보', noteToNext: '약 4분', nearby: '카나리야' },
-          { id: 'p9', name: '카나리야 본점', category: '쇼핑', area: '오도리', walkMin: 8, memo: '뜨개실·바늘 구경', mapUrl: '', day: 3, time: '13:30', done: false, hidden: false, transportToNext: '도보', noteToNext: '약 5분', nearby: '로프트' },
-          { id: 'p10', name: '로프트 모육 삿포로점', category: '쇼핑', area: '다누키코지', walkMin: 7, memo: '리빙·잡화 층 위주로', mapUrl: '', day: 3, time: '15:30', done: false, hidden: false, transportToNext: '도보', noteToNext: '약 3분', nearby: '메가 돈키호테' },
-          { id: 'p11', name: '메가 돈키호테 타누키코지 본점', category: '장보기', area: '스스키노', walkMin: 5, memo: '면세 카운터 마감 전 방문', mapUrl: '', day: 3, time: '19:00', done: false, hidden: false, transportToNext: '도보', noteToNext: '', nearby: '니카상' },
-
-          { id: 'p12', name: '홋카이도 대학 은행나무 길', category: '관광', area: '삿포로역', walkMin: 12, memo: '오전 눈길 산책', mapUrl: '', day: 4, time: '09:30', done: false, hidden: false, transportToNext: 'JR열차', noteToNext: '공항으로 이동', nearby: '삿포로역' },
-
-          { id: 'p13', name: '징기스칸 다루마', category: '식당', area: '스스키노', walkMin: 6, memo: '오픈런 추천, 옷 냄새 주의', mapUrl: '', day: 0, time: '', done: false, hidden: false, transportToNext: '도보', noteToNext: '', nearby: '스스키노역' },
-          { id: 'p14', name: '파르페 시메파페', category: '카페·디저트', area: '스스키노', walkMin: 8, memo: '밤 늦게 여는 파르페집', mapUrl: '', day: 0, time: '', done: false, hidden: false, transportToNext: '도보', noteToNext: '', nearby: '다누키코지' },
-          { id: 'p15', name: '마루야마 공원', category: '관광', area: '마루야마', walkMin: 28, memo: '여유 생기면 추가', mapUrl: '', day: 0, time: '', done: false, hidden: false, transportToNext: '지하철', noteToNext: '', nearby: '홋카이도 신궁' }
-        ],
-        expenses: [
-          { id: 'e1', day: 1, category: '교통', title: 'JR 쾌속 에어포트 (공항→삿포로)', amount: 1150, method: '교통카드', memo: '' },
-          { id: 'e2', day: 1, category: '식비', title: '스프카레 저녁', amount: 3400, method: '카드', memo: '2인 기준' },
-          { id: 'e3', day: 1, category: '기타', title: '편의점 야식·물', amount: 980, method: '현금', memo: '세이코마트' },
-          { id: 'e4', day: 2, category: '식비', title: '르타오 디저트 세트', amount: 2600, method: '카드', memo: '' }
-        ],
-        todos: [
-          { id: 't1', text: 'eSIM 설치 및 활성화 확인', day: 1, place: '신치토세 공항', done: true },
-          { id: 't2', text: '교통카드(키타카) 발급 및 충전', day: 1, place: '신치토세 공항', done: false },
-          { id: 't3', text: '숙소 체크인 및 조식 시간 확인', day: 1, place: '삿포로역 숙소', done: false },
-          { id: 't4', text: 'JR 열차 오타루 왕복 티켓 구매', day: 2, place: '삿포로역', done: false },
-          { id: 't5', text: '기념품 캐리어 무게 확인', day: 4, place: '', done: false }
-        ],
-        shopping: [
-          { id: 's1', store: '카나리야 본점', item: '코바늘 세트', done: false },
-          { id: 's2', store: '카나리야 본점', item: '25cm 숏팁 바늘', done: false },
-          { id: 's3', store: '다이마루 후지 센트럴', item: '내년 위클리 다이어리', done: false },
-          { id: 's4', store: '다이마루 후지 센트럴', item: '만년필 잉크', done: true },
-          { id: 's5', store: '로프트 모육 삿포로점', item: '핸드크림', done: false },
-          { id: 's6', store: '로프트 모육 삿포로점', item: '여행용 파우치', done: false },
-          { id: 's7', store: '메가 돈키호테 타누키코지 본점', item: '시로이 코이비토 과자', done: false },
-          { id: 's8', store: '메가 돈키호테 타누키코지 본점', item: '휴족시간', done: false },
-          { id: 's9', store: '메가 돈키호테 타누키코지 본점', item: '콘스프 분말', done: false }
-        ]
+              "trip": {
+                      "title": "2027.01 삿포로",
+                      "destination": "삿포로",
+                      "startDate": "2027-01-07",
+                      "days": 4,
+                      "currency": "JPY",
+                      "currencySymbol": "¥",
+                      "fxRate": 8.31,
+                      "fxUpdated": "2026-12-21 기준 (기본값)",
+                      "totalBudget": 0,
+                      "cashAllocated": 0,
+                      "cardAllocated": 0,
+                      "transitAllocated": 0,
+                      "timetableLabel": "JR 시간표 (신치토세공항 → 삿포로)",
+                      "timetableUrl": "https://www.jrhokkaido.co.jp/global/korean/index.html",
+                      "isSample": false
+              },
+              "places": [
+                      {
+                              "id": "p1",
+                              "name": "クララビューティクリニック札幌院",
+                              "category": "관광",
+                              "area": "삿포로역",
+                              "walkMin": 9,
+                              "memo": "",
+                              "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJuVnHo4QpC18R7ViT5ciFUfY",
+                              "day": 0,
+                              "time": "",
+                              "done": false,
+                              "hidden": false,
+                              "transportToNext": "도보",
+                              "noteToNext": "",
+                              "nearby": ""
+                      },
+                      {
+                              "id": "p2",
+                              "name": "Kapital",
+                              "category": "쇼핑",
+                              "area": "오도리",
+                              "walkMin": 9,
+                              "memo": "",
+                              "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJL9PeAIMpC18RleA8Pnd2e1Q",
+                              "day": 0,
+                              "time": "",
+                              "done": false,
+                              "hidden": false,
+                              "transportToNext": "도보",
+                              "noteToNext": "",
+                              "nearby": ""
+                      },
+                      {
+                              "id": "p3",
+                              "name": "삿포로 파르코",
+                              "category": "쇼핑",
+                              "area": "오도리",
+                              "walkMin": 6,
+                              "memo": "",
+                              "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJyTQqSYMpC18RC-3nJ2LhC5k",
+                              "day": 0,
+                              "time": "",
+                              "done": false,
+                              "hidden": false,
+                              "transportToNext": "도보",
+                              "noteToNext": "",
+                              "nearby": ""
+                      },
+                      {
+                              "id": "p4",
+                              "name": "Bshop 札幌ステラプレイス店",
+                              "category": "쇼핑",
+                              "area": "삿포로역",
+                              "walkMin": 8,
+                              "memo": "",
+                              "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJX_BD2HQpC18RzaJOVEf0r6g",
+                              "day": 0,
+                              "time": "",
+                              "done": false,
+                              "hidden": false,
+                              "transportToNext": "도보",
+                              "noteToNext": "",
+                              "nearby": ""
+                      },
+                      {
+                              "id": "p5",
+                              "name": "FREAK'S STORE",
+                              "category": "쇼핑",
+                              "area": "삿포로역",
+                              "walkMin": 8,
+                              "memo": "",
+                              "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJRdXm23QpC18R25L5T8dJ9Vw",
+                              "day": 0,
+                              "time": "",
+                              "done": false,
+                              "hidden": false,
+                              "transportToNext": "도보",
+                              "noteToNext": "",
+                              "nearby": ""
+                      },
+                      {
+                              "id": "p6",
+                              "name": "빔스 삿포로",
+                              "category": "쇼핑",
+                              "area": "오도리",
+                              "walkMin": 5,
+                              "memo": "",
+                              "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJhZem0pwpC18RiF34QzGvmVQ",
+                              "day": 0,
+                              "time": "",
+                              "done": false,
+                              "hidden": false,
+                              "transportToNext": "도보",
+                              "noteToNext": "",
+                              "nearby": ""
+                      },
+                      {
+                              "id": "p7",
+                              "name": "몽벨 삿포로 아카렌가 테라스",
+                              "category": "쇼핑",
+                              "area": "오도리",
+                              "walkMin": 2,
+                              "memo": "",
+                              "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJMS3c350pC18Rv37RF-4ct-U",
+                              "day": 0,
+                              "time": "",
+                              "done": false,
+                              "hidden": false,
+                              "transportToNext": "도보",
+                              "noteToNext": "",
+                              "nearby": ""
+                      },
+                      {
+                              "id": "p8",
+                              "name": "모이와산 로프웨이 산로쿠역",
+                              "category": "관광",
+                              "area": "모이와산",
+                              "walkMin": 0,
+                              "memo": "",
+                              "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJG4fqNwYqC18Rd5EvgpNdRQ8",
+                              "day": 0,
+                              "time": "",
+                              "done": false,
+                              "hidden": false,
+                              "transportToNext": "도보",
+                              "noteToNext": "",
+                              "nearby": ""
+                      },
+                      {
+                              "id": "p9",
+                              "name": "츠키사무 온천",
+                              "category": "관광",
+                              "area": "츠키사무",
+                              "walkMin": 0,
+                              "memo": "",
+                              "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJHdjd-9wqC18RfpHGoN-WjPE",
+                              "day": 0,
+                              "time": "",
+                              "done": false,
+                              "hidden": false,
+                              "transportToNext": "도보",
+                              "noteToNext": "",
+                              "nearby": ""
+                      },
+                      {
+                              "id": "p10",
+                              "name": "구 테미야선 기찻길",
+                              "category": "관광",
+                              "area": "오타루",
+                              "walkMin": 0,
+                              "memo": "",
+                              "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJWeXyqVLgCl8R-gfEYqF70j0",
+                              "day": 0,
+                              "time": "",
+                              "done": false,
+                              "hidden": false,
+                              "transportToNext": "도보",
+                              "noteToNext": "",
+                              "nearby": ""
+                      },
+                      {
+                              "id": "p11",
+                              "name": "루 캬토리에무",
+                              "category": "카페·디저트",
+                              "area": "오타루",
+                              "walkMin": 0,
+                              "memo": "",
+                              "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJCaRzH7PhCl8ROR94L1oAJsk",
+                              "day": 0,
+                              "time": "",
+                              "done": false,
+                              "hidden": false,
+                              "transportToNext": "도보",
+                              "noteToNext": "",
+                              "nearby": ""
+                      },
+                      {
+                              "id": "p12",
+                              "name": "언 델리스",
+                              "category": "카페·디저트",
+                              "area": "오타루",
+                              "walkMin": 0,
+                              "memo": "",
+                              "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJ0bu9I1ngCl8RB7KiFcr6FN4",
+                              "day": 0,
+                              "time": "",
+                              "done": false,
+                              "hidden": false,
+                              "transportToNext": "도보",
+                              "noteToNext": "",
+                              "nearby": ""
+                      },
+                      {
+                              "id": "p13",
+                              "name": "스시도코로슌",
+                              "category": "식당",
+                              "area": "오타루",
+                              "walkMin": 0,
+                              "memo": "",
+                              "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJIc5xSVLgCl8RrV7lctpmyUg",
+                              "day": 0,
+                              "time": "",
+                              "done": false,
+                              "hidden": false,
+                              "transportToNext": "도보",
+                              "noteToNext": "",
+                              "nearby": ""
+                      },
+                      {
+                              "id": "p14",
+                              "name": "中央市場",
+                              "category": "장보기",
+                              "area": "오타루",
+                              "walkMin": 0,
+                              "memo": "",
+                              "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJq6raEq3hCl8RxjZ4mULoAQo",
+                              "day": 0,
+                              "time": "",
+                              "done": false,
+                              "hidden": false,
+                              "transportToNext": "도보",
+                              "noteToNext": "",
+                              "nearby": ""
+                      },
+                      {
+                              "id": "p15",
+                              "name": "오타루 뮤즈",
+                              "category": "쇼핑",
+                              "area": "오타루",
+                              "walkMin": 0,
+                              "memo": "",
+                              "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJ6SbFDlTgCl8Rn4HeFAAF-JE",
+                              "day": 0,
+                              "time": "",
+                              "done": false,
+                              "hidden": false,
+                              "transportToNext": "도보",
+                              "noteToNext": "",
+                              "nearby": ""
+                      },
+                      {
+                              "id": "p16",
+                              "name": "宇治園 札幌直営店",
+                              "category": "카페·디저트",
+                              "area": "히가시구",
+                              "walkMin": 23,
+                              "memo": "",
+                              "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJEQcSd2UpC18RpWhHuTgKkgE",
+                              "day": 0,
+                              "time": "",
+                              "done": false,
+                              "hidden": false,
+                              "transportToNext": "도보",
+                              "noteToNext": "",
+                              "nearby": ""
+                      },
+                      {
+                              "id": "p17",
+                              "name": "삿포로 맥주 박물관",
+                              "category": "관광",
+                              "area": "히가시구",
+                              "walkMin": 22,
+                              "memo": "",
+                              "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJ0fYsL4QpC18Ry-fF7_rGYBM",
+                              "day": 0,
+                              "time": "",
+                              "done": false,
+                              "hidden": false,
+                              "transportToNext": "도보",
+                              "noteToNext": "",
+                              "nearby": ""
+                      },
+                      {
+                              "id": "p18",
+                              "name": "보난자",
+                              "category": "카페·디저트",
+                              "area": "삿포로역",
+                              "walkMin": 14,
+                              "memo": "",
+                              "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJj9hc6nIpC18Rp_laIPaLbbY",
+                              "day": 0,
+                              "time": "",
+                              "done": false,
+                              "hidden": false,
+                              "transportToNext": "도보",
+                              "noteToNext": "",
+                              "nearby": ""
+                      },
+                      {
+                              "id": "p19",
+                              "name": "타케에 스시",
+                              "category": "식당",
+                              "area": "오도리",
+                              "walkMin": 10,
+                              "memo": "",
+                              "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJWaa4W4IpC18RxkyozTvz43o",
+                              "day": 0,
+                              "time": "",
+                              "done": false,
+                              "hidden": false,
+                              "transportToNext": "도보",
+                              "noteToNext": "",
+                              "nearby": ""
+                      },
+                      {
+                              "id": "p20",
+                              "name": "간넨",
+                              "category": "식당",
+                              "area": "오도리",
+                              "walkMin": 10,
+                              "memo": "",
+                              "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJsxgMT4IpC18RzcnVqotRE_g",
+                              "day": 0,
+                              "time": "",
+                              "done": false,
+                              "hidden": false,
+                              "transportToNext": "도보",
+                              "noteToNext": "",
+                              "nearby": ""
+                      },
+                      {
+                              "id": "p21",
+                              "name": "에스콘 필드 홋카이도",
+                              "category": "관광",
+                              "area": "기타히로시마",
+                              "walkMin": 0,
+                              "memo": "",
+                              "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJ64TREyrTdF8RPTwU2nNjEUU",
+                              "day": 0,
+                              "time": "",
+                              "done": false,
+                              "hidden": false,
+                              "transportToNext": "도보",
+                              "noteToNext": "",
+                              "nearby": ""
+                      },
+                      {
+                              "id": "p22",
+                              "name": "삿포로 그랜드 호텔",
+                              "category": "관광",
+                              "area": "오도리",
+                              "walkMin": 0,
+                              "memo": "숙소",
+                              "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJHXj30Z0pC18RVn4iPTDF3ns",
+                              "day": 0,
+                              "time": "",
+                              "done": false,
+                              "hidden": false,
+                              "transportToNext": "도보",
+                              "noteToNext": "",
+                              "nearby": ""
+                      }
+              ],
+              "expenses": [],
+              "todos": [],
+              "shopping": []
       };
     }
 
@@ -306,7 +619,9 @@
       todoFilter: 'all', // 'all' | 'remain' | 'none' | 'day-1'...
       shopSearch: '',
       shopStoreFilter: '전체',
-      expandedStores: {}
+      expandedStores: {},
+      expChartMode: 'local',
+      expDayFilter: 'all'
     };
     let expenseChartInstance = null;
 
@@ -316,6 +631,11 @@
         if (raw) {
           const parsed = JSON.parse(raw);
           if (parsed && parsed.trip && Array.isArray(parsed.places)) {
+            if (Array.isArray(parsed.expenses)) {
+              parsed.expenses.forEach(e => {
+                if (e.category === '입장·체험') e.category = '관광';
+              });
+            }
             return parsed;
           }
         }
@@ -327,6 +647,122 @@
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       } catch (e) {}
+    }
+
+    function compressImageFile(file, maxW = 800, quality = 0.72) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('read fail'));
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => reject(new Error('img fail'));
+          img.onload = () => {
+            const scale = img.width > maxW ? (maxW / img.width) : 1;
+            const w = Math.max(1, Math.round(img.width * scale));
+            const h = Math.max(1, Math.round(img.height * scale));
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, w, h);
+            resolve(canvas.toDataURL('image/jpeg', quality));
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    // 100% local IndexedDB photo storage (zero external upload)
+    const PHOTO_DB_NAME = 'travel_planner_photos_v1';
+    const PHOTO_STORE = 'photos';
+    const photoUrlCache = new Map();
+
+    function openPhotoDB() {
+      return new Promise((resolve, reject) => {
+        if (!('indexedDB' in window)) return reject(new Error('no idb'));
+        try {
+          const req = indexedDB.open(PHOTO_DB_NAME, 1);
+          req.onupgradeneeded = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains(PHOTO_STORE)) {
+              db.createObjectStore(PHOTO_STORE);
+            }
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error || new Error('idb open error'));
+        } catch (err) {
+          reject(err);
+        }
+      });
+    }
+
+    async function idbPutPhoto(id, dataUrl) {
+      const db = await openPhotoDB();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(PHOTO_STORE, 'readwrite');
+        tx.objectStore(PHOTO_STORE).put(dataUrl, id);
+        tx.oncomplete = () => {
+          photoUrlCache.set(id, dataUrl);
+          resolve(id);
+        };
+        tx.onerror = () => reject(tx.error || new Error('idb put error'));
+      });
+    }
+
+    async function idbGetPhoto(id) {
+      if (!id) return '';
+      if (id.startsWith('data:')) return id;
+      if (photoUrlCache.has(id)) return photoUrlCache.get(id);
+      try {
+        const db = await openPhotoDB();
+        return new Promise((resolve) => {
+          const tx = db.transaction(PHOTO_STORE, 'readonly');
+          const req = tx.objectStore(PHOTO_STORE).get(id);
+          req.onsuccess = () => {
+            const val = req.result || '';
+            if (val) photoUrlCache.set(id, val);
+            resolve(val);
+          };
+          req.onerror = () => resolve('');
+        });
+      } catch (err) {
+        return '';
+      }
+    }
+
+    async function idbDeletePhoto(id) {
+      if (!id || id.startsWith('data:')) return;
+      photoUrlCache.delete(id);
+      try {
+        const db = await openPhotoDB();
+        await new Promise((resolve) => {
+          const tx = db.transaction(PHOTO_STORE, 'readwrite');
+          tx.objectStore(PHOTO_STORE).delete(id);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        });
+      } catch (err) {}
+    }
+
+    function hydratePlacePhotos(rootEl) {
+      rootEl.querySelectorAll('img[data-photo-id]').forEach(async (img) => {
+        const pid = img.dataset.photoId;
+        if (!pid) return;
+        const src = await idbGetPhoto(pid);
+        if (src) img.src = src;
+      });
+    }
+
+    function openPhotoViewer(src, title = '사진') {
+      openModal(`
+        <div class="mb-3 flex items-center justify-between gap-2">
+          <h3 class="truncate text-sm font-extrabold text-[#2C2621]">${escapeHtml(title)}</h3>
+          <button type="button" id="m-close" class="text-[#7C7065]"><i data-lucide="x" class="h-5 w-5"></i></button>
+        </div>
+        <img src="${src}" alt="${escapeHtml(title)}" class="max-h-[70vh] w-full rounded-2xl object-contain bg-[#FAF7F2]" />
+      `);
+      document.getElementById('m-close').addEventListener('click', closeModal);
     }
 
     function showToast(msg) {
@@ -374,6 +810,37 @@
       return `₩${krw.toLocaleString('ko-KR')}`;
     }
 
+    function getExpenseCurrency(e) {
+      return e.currency || state.trip.currency || 'JPY';
+    }
+
+    function expenseToLocal(e) {
+      const cur = getExpenseCurrency(e);
+      const localCur = state.trip.currency || 'JPY';
+      const amt = Number(e.amount) || 0;
+      if (cur === localCur) return amt;
+      const rate = Number(state.trip.fxRate) || 1;
+      if (cur === 'KRW' && localCur !== 'KRW') {
+        return rate > 0 ? amt / rate : 0;
+      }
+      return amt;
+    }
+
+    function expenseToKRW(e) {
+      const cur = getExpenseCurrency(e);
+      const amt = Number(e.amount) || 0;
+      if (cur === 'KRW') return Math.round(amt);
+      const rate = Number(state.trip.fxRate) || 1;
+      return Math.round(amt * rate);
+    }
+
+    function formatExpenseOriginal(e) {
+      const cur = getExpenseCurrency(e);
+      const amt = Math.round(Number(e.amount) || 0);
+      if (cur === 'KRW') return `₩${amt.toLocaleString('ko-KR')}`;
+      return `${state.trip.currencySymbol || ''}${amt.toLocaleString('ko-KR')}`;
+    }
+
     function getDayPlaces(dayNum) {
       return state.places
         .filter(p => p.day === dayNum && !p.hidden)
@@ -417,7 +884,9 @@
       const totalDays = Math.max(1, Number(state.trip.days) || 4);
       const dayPlaces = getDayPlaces(ui.selectedDay);
       const doneToday = dayPlaces.filter(p => p.done).length;
-      const totalSpent = state.expenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+      const localCurHome = state.trip.currency || 'JPY';
+      const totalSpent = state.expenses.filter(e => getExpenseCurrency(e) === localCurHome).reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+      const totalSpentKRWHome = localCurHome === 'KRW' ? 0 : state.expenses.filter(e => getExpenseCurrency(e) === 'KRW').reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
       const budgetPct = state.trip.totalBudget > 0 ? Math.min(100, Math.round((totalSpent / state.trip.totalBudget) * 100)) : 0;
       const remainTodo = state.todos.filter(t => !t.done).length;
       const shopDone = state.shopping.filter(s => s.done).length;
@@ -502,6 +971,7 @@
             <div class="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[#F4EFE7]">
               <div class="h-full rounded-full bg-[#D97757]" style="width:${budgetPct}%"></div>
             </div>
+            ${totalSpentKRWHome > 0 ? `<div class="mt-1 truncate text-[10px] font-semibold text-[#4F7A6E]">KRW ₩${Math.round(totalSpentKRWHome).toLocaleString('ko-KR')}</div>` : ''}
           </button>
           <button type="button" data-go-tab="todo" class="card p-3 text-left transition hover:border-[#D97757]/50">
             <div class="text-[11px] font-medium text-[#7C7065]">남은 할 일</div>
@@ -651,6 +1121,7 @@
                   </div>
                 </div>
                 ${p.memo ? `<p class="rounded-xl bg-[#FAF7F2] px-3 py-2 text-xs text-[#5C5148]">${escapeHtml(p.memo)}</p>` : ''}
+                ${(p.photoId || p.photo) ? `<button type="button" data-view-place-photo="${p.id}" class="block w-full overflow-hidden rounded-xl border border-[#EAE1D5] bg-[#FAF7F2]"><img data-photo-id="${escapeHtml(p.photoId || '')}" src="${p.photo && p.photo.startsWith('data:') ? p.photo : (photoUrlCache.get(p.photoId) || '')}" alt="${escapeHtml(p.name)} 사진" class="h-28 w-full object-cover" /></button>` : ''}
                 ${p.nearby ? `<div class="flex flex-wrap items-center gap-1.5 text-[11px] text-[#7C7065]"><span class="rounded-full bg-[#F4EFE7] px-2 py-0.5 font-medium">근처: ${escapeHtml(p.nearby)}</span></div>` : ''}
                 <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
                   <div class="flex flex-wrap items-center gap-1.5">${dayBtns}</div>
@@ -728,6 +1199,16 @@
           showToast(nextDay > 0 ? `DAY${nextDay} 일정에 배정했어요` : '일정 배정을 해제했어요');
         });
       });
+      hydratePlacePhotos(el);
+      el.querySelectorAll('[data-view-place-photo]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const p = state.places.find(x => x.id === btn.dataset.viewPlacePhoto);
+          if (!p) return;
+          const src = p.photoId ? await idbGetPhoto(p.photoId) : p.photo;
+          if (src) openPhotoViewer(src, p.name);
+          else showToast('저장된 사진을 찾을 수 없어요');
+        });
+      });
       el.querySelectorAll('[data-edit-place]').forEach(btn => {
         btn.addEventListener('click', () => {
           const p = state.places.find(x => x.id === btn.dataset.editPlace);
@@ -749,7 +1230,8 @@
           const id = btn.dataset.deletePlace;
           const p = state.places.find(x => x.id === id);
           if (!p) return;
-          openConfirmModal(`'${p.name}' 장소를 삭제할까요?`, '장소 목록과 배정된 일정에서 함께 삭제됩니다.', () => {
+          openConfirmModal(`'${p.name}' 장소를 삭제할까요?`, '장소 목록과 배정된 일정에서 함께 삭제됩니다.', async () => {
+            if (p.photoId) await idbDeletePhoto(p.photoId);
             state.places = state.places.filter(x => x.id !== id);
             saveState();
             renderAll();
@@ -917,55 +1399,84 @@
       const el = document.getElementById('view-expenses');
       const cur = state.trip.currency || 'JPY';
       const sym = state.trip.currencySymbol || '';
-      const totalSpent = state.expenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
-      const cashSpent = state.expenses.filter(e => e.method === '현금').reduce((s, e) => s + (Number(e.amount) || 0), 0);
-      const transitSpent = state.expenses.filter(e => e.method === '교통카드').reduce((s, e) => s + (Number(e.amount) || 0), 0);
-      const cardSpent = state.expenses.filter(e => e.method === '카드').reduce((s, e) => s + (Number(e.amount) || 0), 0);
+      const localOnly = state.expenses.filter(e => getExpenseCurrency(e) === cur);
+      const krwOnly = cur === 'KRW' ? [] : state.expenses.filter(e => getExpenseCurrency(e) === 'KRW');
+      const totalSpent = localOnly.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+      const totalSpentKRW = krwOnly.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+      const cashSpent = localOnly.filter(e => e.method === '현금').reduce((s, e) => s + (Number(e.amount) || 0), 0);
+      const transitSpent = localOnly.filter(e => e.method === '교통카드').reduce((s, e) => s + (Number(e.amount) || 0), 0);
+      const cardSpent = localOnly.filter(e => e.method === '카드').reduce((s, e) => s + (Number(e.amount) || 0), 0);
 
       const cashLeft = (Number(state.trip.cashAllocated) || 0) - cashSpent;
       const transitLeft = (Number(state.trip.transitAllocated) || 0) - transitSpent;
       const cardLeft = (Number(state.trip.cardAllocated) || 0) - cardSpent;
 
-      const listHtml = state.expenses.length === 0
-        ? `<div class="py-8 text-center text-xs text-[#7C7065]">아직 기록된 지출이 없어요.</div>`
-        : [...state.expenses].reverse().map(e => `
+      const filteredExpenses = [...state.expenses].reverse().filter(e => {
+        if (ui.expDayFilter === 'pre') return e.day === -1;
+        if (ui.expDayFilter.startsWith('day-')) return e.day === Number(ui.expDayFilter.split('-')[1]);
+        return true;
+      });
+      const listHtml = filteredExpenses.length === 0
+        ? `<div class="py-8 text-center text-xs text-[#7C7065]">표시할 지출이 없어요.</div>`
+        : filteredExpenses.map(e => {
+            const eCur = getExpenseCurrency(e);
+            const isKRWItem = eCur === 'KRW';
+            const subText = '';
+            return `
             <div class="flex items-center justify-between gap-2 border-b border-[#F2ECE2] py-2.5 last:border-b-0">
               <div class="min-w-0">
                 <div class="flex flex-wrap items-center gap-1.5">
-                  <span class="rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#6D6257]">DAY${e.day}</span>
+                  ${e.day === -1 ? `<span class="rounded bg-[#FBECE6] px-1.5 py-0.5 text-[10px] font-bold text-[#C25C3B]">사전 지출</span>` : `<span class="rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#6D6257]">DAY${e.day}</span>`}
                   <span class="rounded bg-[#FBECE6] px-1.5 py-0.5 text-[10px] font-semibold text-[#C25C3B]">${escapeHtml(e.category)}</span>
+                  <span class="rounded ${isKRWItem ? 'bg-[#E8F2EF] text-[#3C6A5E]' : 'bg-[#EBF1F8] text-[#3C6196]'} px-1.5 py-0.5 text-[10px] font-bold">${escapeHtml(eCur)}</span>
                   <span class="text-[10px] font-medium text-[#7C7065]">${escapeHtml(e.method)}</span>
                 </div>
                 <p class="mt-0.5 truncate text-sm font-bold text-[#2C2621]">${escapeHtml(e.title)}</p>
                 ${e.memo ? `<p class="text-[11px] text-[#7C7065]">${escapeHtml(e.memo)}</p>` : ''}
+                ${(e.photoId || e.photo) ? `<button type="button" data-view-exp-photo="${e.id}" class="mt-1.5 inline-flex items-center gap-1 rounded-lg bg-[#F4EFE7] px-2 py-1 text-[10px] font-bold text-[#5C5148] hover:opacity-80"><i data-lucide="image" class="h-3 w-3"></i>사진 보기</button>` : ''}
               </div>
               <div class="flex shrink-0 items-center gap-2 text-right">
                 <div>
-                  <div class="text-sm font-extrabold text-[#2C2621]">${formatMoney(e.amount)}</div>
-                  <div class="text-[10px] text-[#7C7065]">${cur === 'KRW' ? '' : formatKRW(e.amount)}</div>
+                  <div class="text-sm font-extrabold text-[#2C2621]">${formatExpenseOriginal(e)}</div>
+                  ${subText ? `<div class="text-[10px] text-[#7C7065]">${subText}</div>` : ''}
                 </div>
                 <button type="button" data-del-exp="${e.id}" class="text-[#B85450] hover:opacity-70" title="삭제">
                   <i data-lucide="x" class="h-4 w-4"></i>
                 </button>
               </div>
             </div>
-          `).join('');
+          `;
+          }).join('');
 
       el.innerHTML = `
         <!-- Top Budget Summary -->
         <div class="card p-4">
           <div class="flex items-start justify-between gap-2">
-            <div>
-              <p class="text-xs font-semibold text-[#7C7065]">${escapeHtml(cur)} 사용 합계</p>
-              <p class="mt-0.5 text-2xl font-extrabold text-[#2C2621]">${formatMoney(totalSpent)}</p>
-              <p class="mt-0.5 text-xs text-[#7C7065]">전체 예산 ${formatMoney(state.trip.totalBudget)} · 남음 ${formatMoney((Number(state.trip.totalBudget) || 0) - totalSpent)}</p>
+            <div class="min-w-0 flex-1">
+              <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div>
+                  <p class="text-xs font-semibold text-[#7C7065]">${escapeHtml(cur)} 사용 합계 (현지)</p>
+                  <p class="mt-0.5 text-2xl font-extrabold text-[#2C2621]">${formatMoney(totalSpent)}</p>
+                  <p class="mt-0.5 text-[11px] text-[#7C7065]">예산 ${formatMoney(state.trip.totalBudget)} · 남음 ${formatMoney((Number(state.trip.totalBudget) || 0) - totalSpent)}</p>
+                </div>
+                ${cur !== 'KRW' ? `
+                <div class="rounded-2xl border border-[#DAE9E4] bg-[#F2F8F6] px-3 py-2">
+                  <p class="text-[11px] font-semibold text-[#4F7A6E]">KRW 사용 합계 (별도)</p>
+                  <p class="mt-0.5 text-xl font-extrabold text-[#2F5E52]">₩${Math.round(totalSpentKRW).toLocaleString('ko-KR')}</p>
+                  <p class="mt-0.5 text-[10px] text-[#5B7E74]">${krwOnly.length}건 · 현지통화와 합산 안 함</p>
+                </div>` : ''}
+              </div>
             </div>
-            <button type="button" id="btn-add-expense" class="inline-flex items-center gap-1 rounded-2xl bg-[#D97757] px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:opacity-90">
+            <button type="button" id="btn-add-expense" class="inline-flex shrink-0 items-center gap-1 rounded-2xl bg-[#D97757] px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:opacity-90">
               <i data-lucide="plus" class="h-4 w-4"></i> 지출 추가
             </button>
           </div>
 
           <div class="mt-4 grid grid-cols-3 gap-2">
+            <button type="button" data-topup="card" class="rounded-2xl border border-[#EAE1D5] bg-[#FAF7F2] p-2.5 text-left transition hover:border-[#4F7A6E]/50">
+              <div class="flex items-center justify-between text-[10px] font-semibold text-[#7C7065]"><span>카드 남음</span><span class="text-[#4F7A6E]">+추가</span></div>
+              <div class="mt-1 text-sm font-extrabold ${cardLeft < 0 ? 'text-[#B85450]' : 'text-[#2C2621]'}">${formatMoney(cardLeft)}</div>
+            </button>
             <button type="button" data-topup="cash" class="rounded-2xl border border-[#EAE1D5] bg-[#FAF7F2] p-2.5 text-left transition hover:border-[#D97757]/50">
               <div class="flex items-center justify-between text-[10px] font-semibold text-[#7C7065]"><span>현금 남음</span><span class="text-[#D97757]">+환전</span></div>
               <div class="mt-1 text-sm font-extrabold ${cashLeft < 0 ? 'text-[#B85450]' : 'text-[#2C2621]'}">${formatMoney(cashLeft)}</div>
@@ -974,10 +1485,6 @@
               <div class="flex items-center justify-between text-[10px] font-semibold text-[#7C7065]"><span>교통카드</span><span class="text-[#4A6FA5]">+충전</span></div>
               <div class="mt-1 text-sm font-extrabold ${transitLeft < 0 ? 'text-[#B85450]' : 'text-[#2C2621]'}">${formatMoney(transitLeft)}</div>
             </button>
-            <button type="button" data-topup="card" class="rounded-2xl border border-[#EAE1D5] bg-[#FAF7F2] p-2.5 text-left transition hover:border-[#4F7A6E]/50">
-              <div class="flex items-center justify-between text-[10px] font-semibold text-[#7C7065]"><span>카드 남음</span><span class="text-[#4F7A6E]">+추가</span></div>
-              <div class="mt-1 text-sm font-extrabold ${cardLeft < 0 ? 'text-[#B85450]' : 'text-[#2C2621]'}">${formatMoney(cardLeft)}</div>
-            </button>
           </div>
         </div>
 
@@ -985,8 +1492,8 @@
         ${cur !== 'KRW' ? `
           <div class="card flex items-center justify-between gap-3 p-4">
             <div>
-              <p class="text-xs font-semibold text-[#7C7065]">원화 정산 (${escapeHtml(cur)} → KRW)</p>
-              <p class="mt-0.5 text-lg font-extrabold text-[#4F7A6E]">${formatKRW(totalSpent)}</p>
+              <p class="text-xs font-semibold text-[#7C7065]">환율 참고 (${escapeHtml(cur)}만 원화 환산)</p>
+              <p class="mt-0.5 text-lg font-extrabold text-[#4A6FA5]">${formatKRW(totalSpent)}</p>
               <p class="mt-0.5 text-[11px] text-[#7C7065]">1${escapeHtml(cur)} = ${Number(state.trip.fxRate).toFixed(4)}원 · ${escapeHtml(state.trip.fxUpdated || '수동 설정')}</p>
             </div>
             <button type="button" id="btn-refresh-fx" class="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-3 py-2 text-xs font-bold text-[#5C5148] hover:bg-[#F4EFE7]">
@@ -997,7 +1504,15 @@
 
         <!-- Category Chart -->
         <div class="card p-4">
-          <h3 class="mb-3 text-sm font-extrabold text-[#2C2621]">항목별 지출 (${escapeHtml(sym)}${escapeHtml(cur)})</h3>
+          <div class="mb-3 flex items-center justify-between gap-2">
+            <h3 class="text-sm font-extrabold text-[#2C2621]">항목별 지출</h3>
+            ${cur !== 'KRW' ? `
+              <div class="inline-flex rounded-xl border border-[#E8DFD3] bg-[#F4EFE7] p-0.5 text-[11px] font-bold">
+                <button type="button" data-chart-mode="local" class="rounded-lg px-2.5 py-1 transition ${ui.expChartMode !== 'krw' ? 'bg-white text-[#2C2621] shadow-sm' : 'text-[#7C7065]'}">${escapeHtml(cur)}</button>
+                <button type="button" data-chart-mode="krw" class="rounded-lg px-2.5 py-1 transition ${ui.expChartMode === 'krw' ? 'bg-white text-[#4F7A6E] shadow-sm' : 'text-[#7C7065]'}">KRW</button>
+              </div>
+            ` : ''}
+          </div>
           <div class="relative h-56 w-full">
             <canvas id="expense-chart"></canvas>
           </div>
@@ -1005,7 +1520,16 @@
 
         <!-- Expense List -->
         <div class="card p-4">
-          <h3 class="mb-2 text-sm font-extrabold text-[#2C2621]">지출 내역 (${state.expenses.length}건)</h3>
+          <div class="mb-2.5 flex items-center justify-between gap-2">
+            <h3 class="text-sm font-extrabold text-[#2C2621]">지출 내역 (${filteredExpenses.length}건)</h3>
+          </div>
+          <div class="pill-scroll mb-2 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            ${[
+              { key: 'all', label: '전체' },
+              { key: 'pre', label: '사전 지출' },
+              ...Array.from({ length: Math.max(1, Number(state.trip.days) || 4) }, (_, i) => ({ key: `day-${i + 1}`, label: `DAY${i + 1}` }))
+            ].map(f => `<button type="button" data-exp-day-filter="${f.key}" class="shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${ui.expDayFilter === f.key ? 'bg-[#2C2621] text-white' : 'border border-[#E8DFD3] bg-[#FAF7F2] text-[#6D6257] hover:bg-[#F4EFE7]'}">${f.label}</button>`).join('')}
+          </div>
           <div>${listHtml}</div>
         </div>
       `;
@@ -1015,9 +1539,34 @@
         btn.addEventListener('click', () => openTopupModal(btn.dataset.topup));
       });
       el.querySelector('#btn-refresh-fx')?.addEventListener('click', fetchLiveFx);
-      el.querySelectorAll('[data-del-exp]').forEach(btn => {
+      el.querySelectorAll('[data-chart-mode]').forEach(btn => {
         btn.addEventListener('click', () => {
+          ui.expChartMode = btn.dataset.chartMode;
+          renderExpenses();
+          if (window.lucide) lucide.createIcons();
+        });
+      });
+      el.querySelectorAll('[data-exp-day-filter]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          ui.expDayFilter = btn.dataset.expDayFilter;
+          renderExpenses();
+          if (window.lucide) lucide.createIcons();
+        });
+      });
+      el.querySelectorAll('[data-view-exp-photo]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const e = state.expenses.find(x => x.id === btn.dataset.viewExpPhoto);
+          if (!e) return;
+          const src = e.photoId ? await idbGetPhoto(e.photoId) : e.photo;
+          if (src) openPhotoViewer(src, e.title);
+          else showToast('저장된 사진을 찾을 수 없어요');
+        });
+      });
+      el.querySelectorAll('[data-del-exp]').forEach(btn => {
+        btn.addEventListener('click', async () => {
           const id = btn.dataset.delExp;
+          const target = state.expenses.find(e => e.id === id);
+          if (target && target.photoId) await idbDeletePhoto(target.photoId);
           state.expenses = state.expenses.filter(e => e.id !== id);
           saveState();
           renderAll();
@@ -1037,17 +1586,21 @@
         expenseChartInstance.destroy();
         expenseChartInstance = null;
       }
+      const localCur = state.trip.currency || 'JPY';
+      const isKrwMode = localCur === 'KRW' || ui.expChartMode === 'krw';
+      const targetCur = isKrwMode ? 'KRW' : localCur;
+      const targetSym = isKrwMode ? '₩' : (state.trip.currencySymbol || '');
       const totals = EXPENSE_CATEGORIES.map(cat =>
-        state.expenses.filter(e => e.category === cat).reduce((s, e) => s + (Number(e.amount) || 0), 0)
+        Math.round(state.expenses.filter(e => e.category === cat && getExpenseCurrency(e) === targetCur).reduce((s, e) => s + (Number(e.amount) || 0), 0))
       );
       expenseChartInstance = new Chart(canvas.getContext('2d'), {
         type: 'bar',
         data: {
           labels: EXPENSE_CATEGORIES,
           datasets: [{
-            label: `지출 (${state.trip.currency})`,
+            label: `지출 (${targetCur})`,
             data: totals,
-            backgroundColor: ['#D97757', '#4A6FA5', '#8C6BB1', '#4F7A6E', '#C48A2C', '#9A8E82'],
+            backgroundColor: isKrwMode ? '#4F7A6E' : ['#D97757', '#4A6FA5', '#8C6BB1', '#D47A92', '#4F7A6E', '#C48A2C', '#9A8E82'],
             borderRadius: 8,
             maxBarThickness: 36
           }]
@@ -1059,7 +1612,7 @@
             legend: { display: false },
             tooltip: {
               callbacks: {
-                label: (ctx) => `${state.trip.currencySymbol || ''}${Number(ctx.raw || 0).toLocaleString('ko-KR')}`
+                label: (ctx) => `${targetSym}${Number(ctx.raw || 0).toLocaleString('ko-KR')}`
               }
             }
           },
@@ -1111,18 +1664,20 @@
         const filters = [
           { key: 'all', label: '전체' },
           { key: 'remain', label: `남은 것 ${remainCount}` },
+          { key: 'pre', label: '출발 전' },
           { key: 'none', label: '날짜 없음' },
           ...Array.from({ length: totalDays }, (_, i) => ({ key: `day-${i + 1}`, label: `DAY${i + 1}` }))
         ];
 
         const filteredTodos = state.todos.filter(t => {
           if (ui.todoFilter === 'remain') return !t.done;
-          if (ui.todoFilter === 'none') return !t.day;
+          if (ui.todoFilter === 'pre') return t.day === -1;
+          if (ui.todoFilter === 'none') return !t.day || t.day === 0;
           if (ui.todoFilter.startsWith('day-')) return t.day === Number(ui.todoFilter.split('-')[1]);
           return true;
         });
 
-        const dayOptions = `<option value="0">날짜 없음</option>` + Array.from({ length: totalDays }, (_, i) => `<option value="${i + 1}">DAY${i + 1}</option>`).join('');
+        const dayOptions = `<option value="-1">출발 전</option><option value="0">날짜 없음</option>` + Array.from({ length: totalDays }, (_, i) => `<option value="${i + 1}">DAY${i + 1}</option>`).join('');
 
         el.innerHTML = `
           ${toggleHtml}
@@ -1146,7 +1701,7 @@
                   <div class="min-w-0">
                     <p class="text-sm font-semibold ${t.done ? 'line-through text-[#9A8E82]' : 'text-[#2C2621]'}">${escapeHtml(t.text)}</p>
                     <div class="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#7C7065]">
-                      ${t.day ? `<span class="rounded bg-[#F4EFE7] px-1.5 py-0.5 font-semibold">DAY${t.day}</span>` : ''}
+                      ${t.day === -1 ? `<span class="rounded bg-[#FBECE6] px-1.5 py-0.5 font-bold text-[#C25C3B]">출발 전</span>` : (t.day > 0 ? `<span class="rounded bg-[#F4EFE7] px-1.5 py-0.5 font-semibold">DAY${t.day}</span>` : '')}
                       ${t.place ? `<span>${escapeHtml(t.place)}</span>` : ''}
                     </div>
                   </div>
@@ -1443,6 +1998,14 @@
             <label class="mb-1 block font-bold text-[#5C5148]">메모</label>
             <textarea name="memo" rows="2" placeholder="추천 메뉴, 예약 여부 등" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-3 py-2 text-sm outline-none">${escapeHtml(p.memo || '')}</textarea>
           </div>
+          <div>
+            <label class="mb-1 block font-bold text-[#5C5148]">사진 첨부 (기기 내부에만 저장 · 외부 전송 없음)</label>
+            <div class="flex items-center gap-2">
+              <input id="m-place-photo-input" type="file" accept="image/*" class="block w-full text-[11px] text-[#5C5148] file:mr-2 file:rounded-lg file:border-0 file:bg-[#F4EFE7] file:px-3 file:py-1.5 file:text-xs file:font-bold file:text-[#5C5148]" />
+              <button type="button" id="m-place-photo-clear" class="shrink-0 rounded-lg border border-[#E8DFD3] px-2 py-1 text-[11px] font-semibold text-[#B85450] ${(p.photoId || p.photo) ? '' : 'hidden'}">제거</button>
+            </div>
+            <img id="m-place-photo-preview" src="${p.photo && p.photo.startsWith('data:') ? p.photo : ''}" alt="미리보기" class="mt-2 h-24 w-full rounded-xl border border-[#E8DFD3] object-cover ${(p.photo && p.photo.startsWith('data:')) ? '' : 'hidden'}" />
+          </div>
           <div class="flex justify-end gap-2 pt-2">
             <button type="button" id="m-cancel" class="rounded-xl border border-[#E8DFD3] px-4 py-2 text-xs font-bold text-[#6D6257]">취소</button>
             <button type="submit" class="rounded-xl bg-[#D97757] px-5 py-2 text-xs font-bold text-white">${isEdit ? '수정 저장' : '추가하기'}</button>
@@ -1450,11 +2013,63 @@
         </form>
       `);
 
+      let pendingPlacePhotoId = p.photoId || '';
+      let pendingPlacePhotoData = '';
+      let removePlacePhoto = false;
+      const placePhotoInp = document.getElementById('m-place-photo-input');
+      const placePhotoPrev = document.getElementById('m-place-photo-preview');
+      const placePhotoClear = document.getElementById('m-place-photo-clear');
+      if (pendingPlacePhotoId) {
+        idbGetPhoto(pendingPlacePhotoId).then(src => {
+          if (src && !removePlacePhoto && !pendingPlacePhotoData) {
+            placePhotoPrev.src = src;
+            placePhotoPrev.classList.remove('hidden');
+          }
+        });
+      }
+      placePhotoInp.addEventListener('change', async (ev) => {
+        const file = ev.target.files && ev.target.files[0];
+        if (!file) return;
+        try {
+          pendingPlacePhotoData = await compressImageFile(file, 1280, 0.8);
+          removePlacePhoto = false;
+          placePhotoPrev.src = pendingPlacePhotoData;
+          placePhotoPrev.classList.remove('hidden');
+          placePhotoClear.classList.remove('hidden');
+        } catch (err) {
+          showToast('사진을 불러오지 못했어요');
+        }
+      });
+      placePhotoClear.addEventListener('click', () => {
+        pendingPlacePhotoData = '';
+        removePlacePhoto = true;
+        placePhotoInp.value = '';
+        placePhotoPrev.src = '';
+        placePhotoPrev.classList.add('hidden');
+        placePhotoClear.classList.add('hidden');
+      });
+
       document.getElementById('m-close').addEventListener('click', closeModal);
       document.getElementById('m-cancel').addEventListener('click', closeModal);
-      document.getElementById('m-place-form').addEventListener('submit', (e) => {
+      document.getElementById('m-place-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
+        let finalPhotoId = pendingPlacePhotoId;
+        let finalInlinePhoto = removePlacePhoto ? '' : (p.photo || '');
+        if (removePlacePhoto && pendingPlacePhotoId) {
+          await idbDeletePhoto(pendingPlacePhotoId);
+          finalPhotoId = '';
+        }
+        if (pendingPlacePhotoData) {
+          const newId = pendingPlacePhotoId || uid('ph');
+          try {
+            await idbPutPhoto(newId, pendingPlacePhotoData);
+            finalPhotoId = newId;
+            finalInlinePhoto = '';
+          } catch (err) {
+            showToast('내부 저장소에 사진을 저장하지 못했어요');
+          }
+        }
         const data = {
           name: fd.get('name').trim(),
           category: fd.get('category'),
@@ -1464,7 +2079,9 @@
           walkMin: Math.max(0, Number(fd.get('walkMin')) || 0),
           mapUrl: fd.get('mapUrl').trim(),
           nearby: fd.get('nearby').trim(),
-          memo: fd.get('memo').trim()
+          memo: fd.get('memo').trim(),
+          photoId: finalPhotoId,
+          photo: finalInlinePhoto
         };
         if (!data.name) return;
         if (isEdit) {
@@ -1482,7 +2099,13 @@
 
     function openExpenseModal() {
       const totalDays = Math.max(1, Number(state.trip.days) || 4);
-      const dayOptions = Array.from({ length: totalDays }, (_, i) => `<option value="${i + 1}" ${ui.selectedDay === i + 1 ? 'selected' : ''}>DAY${i + 1}</option>`).join('');
+      const localCur = state.trip.currency || 'JPY';
+      const localSym = state.trip.currencySymbol || '';
+      const dayOptions = `<option value="-1">사전 지출</option>` + Array.from({ length: totalDays }, (_, i) => `<option value="${i + 1}" ${ui.selectedDay === i + 1 ? 'selected' : ''}>DAY${i + 1}</option>`).join('');
+      const currencyOptions = localCur === 'KRW'
+        ? `<option value="KRW">KRW (₩ 원화)</option>`
+        : `<option value="${escapeHtml(localCur)}">현지통화 (${escapeHtml(localCur)} ${escapeHtml(localSym)})</option>
+           <option value="KRW">KRW (₩ 원화)</option>`;
       openModal(`
         <div class="mb-4 flex items-center justify-between">
           <h3 class="text-base font-extrabold text-[#2C2621]">지출 추가</h3>
@@ -1491,35 +2114,49 @@
         <form id="m-exp-form" class="space-y-3 text-xs">
           <div>
             <label class="mb-1 block font-bold text-[#5C5148]">내용 *</label>
-            <input name="title" required placeholder="예: 라멘 점심" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-3 py-2 text-sm outline-none focus:border-[#D97757]" />
+            <input name="title" required placeholder="예: 라멘 점심, 공항철도 미리 결제" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-3 py-2 text-sm outline-none focus:border-[#D97757]" />
           </div>
           <div class="grid grid-cols-2 gap-2.5">
             <div>
-              <label class="mb-1 block font-bold text-[#5C5148]">금액 (${escapeHtml(state.trip.currency)}) *</label>
-              <input name="amount" type="number" min="1" step="any" required placeholder="0" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-3 py-2 text-sm outline-none" />
+              <label class="mb-1 block font-bold text-[#5C5148]">사용 통화</label>
+              <select name="currency" id="m-exp-currency" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-2.5 py-2 text-sm outline-none">
+                ${currencyOptions}
+              </select>
             </div>
             <div>
+              <label id="m-exp-amount-label" class="mb-1 block font-bold text-[#5C5148]">금액 (${escapeHtml(localCur)}) *</label>
+              <input name="amount" type="number" min="1" step="any" required placeholder="0" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-3 py-2 text-sm outline-none" />
+            </div>
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <div>
               <label class="mb-1 block font-bold text-[#5C5148]">결제 수단</label>
-              <select name="method" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-2.5 py-2 text-sm outline-none">
+              <select name="method" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-2 py-2 text-sm outline-none">
                 ${PAYMENT_METHODS.map(m => `<option value="${m}">${m}</option>`).join('')}
               </select>
             </div>
-          </div>
-          <div class="grid grid-cols-2 gap-2.5">
             <div>
               <label class="mb-1 block font-bold text-[#5C5148]">항목</label>
-              <select name="category" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-2.5 py-2 text-sm outline-none">
+              <select name="category" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-2 py-2 text-sm outline-none">
                 ${EXPENSE_CATEGORIES.map(c => `<option value="${c}">${c}</option>`).join('')}
               </select>
             </div>
             <div>
               <label class="mb-1 block font-bold text-[#5C5148]">날짜</label>
-              <select name="day" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-2.5 py-2 text-sm outline-none">${dayOptions}</select>
+              <select name="day" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-2 py-2 text-sm outline-none">${dayOptions}</select>
             </div>
           </div>
           <div>
             <label class="mb-1 block font-bold text-[#5C5148]">메모</label>
             <input name="memo" placeholder="선택 입력" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-3 py-2 text-sm outline-none" />
+          </div>
+          <div>
+            <label class="mb-1 block font-bold text-[#5C5148]">영수증/사진 첨부 (기기 내부에만 저장 · 외부 전송 없음)</label>
+            <div class="flex items-center gap-2">
+              <input id="m-exp-photo-input" type="file" accept="image/*" class="block w-full text-[11px] text-[#5C5148] file:mr-2 file:rounded-lg file:border-0 file:bg-[#F4EFE7] file:px-3 file:py-1.5 file:text-xs file:font-bold file:text-[#5C5148]" />
+              <button type="button" id="m-exp-photo-clear" class="hidden shrink-0 rounded-lg border border-[#E8DFD3] px-2 py-1 text-[11px] font-semibold text-[#B85450]">제거</button>
+            </div>
+            <img id="m-exp-photo-preview" src="" alt="미리보기" class="mt-2 hidden h-24 w-full rounded-xl border border-[#E8DFD3] object-cover" />
           </div>
           <div class="flex justify-end gap-2 pt-2">
             <button type="button" id="m-cancel" class="rounded-xl border border-[#E8DFD3] px-4 py-2 text-xs font-bold text-[#6D6257]">취소</button>
@@ -1527,21 +2164,63 @@
           </div>
         </form>
       `);
+      let pendingExpPhotoData = '';
+      const expPhotoInp = document.getElementById('m-exp-photo-input');
+      const expPhotoPrev = document.getElementById('m-exp-photo-preview');
+      const expPhotoClear = document.getElementById('m-exp-photo-clear');
+      expPhotoInp.addEventListener('change', async (ev) => {
+        const file = ev.target.files && ev.target.files[0];
+        if (!file) return;
+        try {
+          pendingExpPhotoData = await compressImageFile(file, 1280, 0.8);
+          expPhotoPrev.src = pendingExpPhotoData;
+          expPhotoPrev.classList.remove('hidden');
+          expPhotoClear.classList.remove('hidden');
+        } catch (err) {
+          showToast('사진을 불러오지 못했어요');
+        }
+      });
+      expPhotoClear.addEventListener('click', () => {
+        pendingExpPhotoData = '';
+        expPhotoInp.value = '';
+        expPhotoPrev.src = '';
+        expPhotoPrev.classList.add('hidden');
+        expPhotoClear.classList.add('hidden');
+      });
+
       document.getElementById('m-close').addEventListener('click', closeModal);
       document.getElementById('m-cancel').addEventListener('click', closeModal);
-      document.getElementById('m-exp-form').addEventListener('submit', (e) => {
+      const curSel = document.getElementById('m-exp-currency');
+      const amtLabel = document.getElementById('m-exp-amount-label');
+      curSel.addEventListener('change', () => {
+        amtLabel.textContent = `금액 (${curSel.value}) *`;
+      });
+      document.getElementById('m-exp-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
         const amount = Number(fd.get('amount')) || 0;
         if (amount <= 0) return;
+        let savedPhotoId = '';
+        if (pendingExpPhotoData) {
+          savedPhotoId = uid('ph');
+          try {
+            await idbPutPhoto(savedPhotoId, pendingExpPhotoData);
+          } catch (err) {
+            savedPhotoId = '';
+            showToast('내부 저장소에 사진을 저장하지 못했어요');
+          }
+        }
         state.expenses.push({
           id: uid('e'),
           title: fd.get('title').trim(),
+          currency: fd.get('currency') || localCur,
           amount,
           method: fd.get('method'),
           category: fd.get('category'),
-          day: Number(fd.get('day')) || 1,
-          memo: fd.get('memo').trim()
+          day: Number(fd.get('day')),
+          memo: fd.get('memo').trim(),
+          photoId: savedPhotoId,
+          photo: ''
         });
         saveState();
         closeModal();
