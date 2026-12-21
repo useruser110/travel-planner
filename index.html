@@ -1655,6 +1655,8 @@
                       <div class="flex items-center justify-between gap-2 rounded-xl border border-[#EAE1D5] bg-[#FFFCFA] px-3 py-2 shadow-sm">
                         <div class="min-w-0">
                           <div class="flex flex-wrap items-center gap-1">
+                            ${e.isPrepaid ? `<span class="rounded bg-[#FBECE6] px-1.5 py-0.5 text-[9px] font-bold text-[#C25C3B]">사전 결제</span>` : ''}
+                            ${e.nightsTotal > 1 ? `<span class="rounded bg-[#EBF1F8] px-1.5 py-0.5 text-[9px] font-bold text-[#3C6196]">${e.nightIndex}/${e.nightsTotal}박</span>` : ''}
                             <span class="rounded bg-[#FBECE6] px-1.5 py-0.5 text-[9px] font-semibold text-[#C25C3B]">${escapeHtml(e.category)}</span>
                             <span class="rounded ${isKRWItem ? 'bg-[#E8F2EF] text-[#3C6A5E]' : 'bg-[#EBF1F8] text-[#3C6196]'} px-1.5 py-0.5 text-[9px] font-bold">${escapeHtml(eCur)}</span>
                             <span class="text-[10px] text-[#7C7065]">${escapeHtml(e.method)}</span>
@@ -1850,7 +1852,7 @@
       const cardLeft = (Number(state.trip.cardAllocated) || 0) - cardSpent;
 
       const filteredExpenses = [...state.expenses].reverse().filter(e => {
-        if (ui.expDayFilter === 'pre') return e.day === -1;
+        if (ui.expDayFilter === 'pre') return e.day === -1 || e.isPrepaid === true;
         if (ui.expDayFilter.startsWith('day-')) return e.day === Number(ui.expDayFilter.split('-')[1]);
         return true;
       });
@@ -1865,6 +1867,8 @@
               <div class="min-w-0">
                 <div class="flex flex-wrap items-center gap-1.5">
                   ${e.day === -1 ? `<span class="rounded bg-[#FBECE6] px-1.5 py-0.5 text-[10px] font-bold text-[#C25C3B]">사전 지출</span>` : `<span class="rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#6D6257]">DAY${e.day}</span>`}
+                  ${e.day !== -1 && e.isPrepaid ? `<span class="rounded bg-[#FBECE6] px-1.5 py-0.5 text-[10px] font-bold text-[#C25C3B]">사전 결제</span>` : ''}
+                  ${e.nightsTotal > 1 ? `<span class="rounded bg-[#EBF1F8] px-1.5 py-0.5 text-[10px] font-bold text-[#3C6196]">${e.nightIndex}/${e.nightsTotal}박</span>` : ''}
                   <span class="rounded bg-[#FBECE6] px-1.5 py-0.5 text-[10px] font-semibold text-[#C25C3B]">${escapeHtml(e.category)}</span>
                   <span class="rounded ${isKRWItem ? 'bg-[#E8F2EF] text-[#3C6A5E]' : 'bg-[#EBF1F8] text-[#3C6196]'} px-1.5 py-0.5 text-[10px] font-bold">${escapeHtml(eCur)}</span>
                   <span class="text-[10px] font-medium text-[#7C7065]">${escapeHtml(e.method)}</span>
@@ -2013,8 +2017,10 @@
         btn.addEventListener('click', async () => {
           const id = btn.dataset.delExp;
           const target = state.expenses.find(e => e.id === id);
-          if (target && target.photoId) await idbDeletePhoto(target.photoId);
           state.expenses = state.expenses.filter(e => e.id !== id);
+          if (target && target.photoId && !state.expenses.some(e => e.photoId === target.photoId)) {
+            await idbDeletePhoto(target.photoId);
+          }
           saveState();
           renderAll();
           showToast('지출 내역을 삭제했어요');
@@ -2613,15 +2619,49 @@
             </div>
             <div>
               <label class="mb-1 block font-bold text-[#5C5148]">항목</label>
-              <select name="category" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-2 py-2 text-sm outline-none">
+              <select name="category" id="m-exp-category" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-2 py-2 text-sm outline-none">
                 ${EXPENSE_CATEGORIES.map(c => `<option value="${c}" ${ex.category === c ? 'selected' : ''}>${c}</option>`).join('')}
               </select>
             </div>
             <div>
-              <label class="mb-1 block font-bold text-[#5C5148]">날짜</label>
-              <select name="day" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-2 py-2 text-sm outline-none">${dayOptions}</select>
+              <label class="mb-1 block font-bold text-[#5C5148]">결제/날짜</label>
+              <select name="day" id="m-exp-day" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-2 py-2 text-sm outline-none">${dayOptions}</select>
             </div>
           </div>
+          ${!isEdit ? `
+          <div id="m-exp-split-box" class="rounded-2xl border border-[#DAE9E4] bg-[#F2F8F6] p-3 ${ex.category === '숙박' ? '' : 'hidden'}">
+            <label class="flex cursor-pointer items-center gap-2 font-bold text-[#2F5E52]">
+              <input type="checkbox" id="m-exp-split-enable" class="h-4 w-4 accent-[#4F7A6E]" />
+              <span>숙박 박수만큼 날짜별로 자동 분할</span>
+            </label>
+            <div id="m-exp-split-fields" class="mt-2.5 hidden space-y-2">
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label class="mb-1 block text-[11px] font-bold text-[#4F7A6E]">배치 시작일</label>
+                  <select id="m-exp-split-start" class="w-full rounded-xl border border-[#C8DDD6] bg-white px-2 py-1.5 text-sm outline-none">
+                    ${Array.from({ length: totalDays }, (_, i) => {
+                      const defStart = Number(ex.day) >= 1 ? Math.min(Number(ex.day), totalDays) : 1;
+                      return `<option value="${i + 1}" ${defStart === i + 1 ? 'selected' : ''}>DAY${i + 1}</option>`;
+                    }).join('')}
+                  </select>
+                </div>
+                <div>
+                  <label class="mb-1 block text-[11px] font-bold text-[#4F7A6E]">숙박 박수</label>
+                  <input id="m-exp-split-nights" type="number" min="2" max="30" value="${Math.max(2, Math.min(3, totalDays > 1 ? totalDays - 1 : 2))}" class="w-full rounded-xl border border-[#C8DDD6] bg-white px-2.5 py-1.5 text-sm outline-none" />
+                </div>
+              </div>
+              <p id="m-exp-split-preview" class="text-[11px] font-semibold text-[#3C6A5E]"></p>
+            </div>
+          </div>` : `
+          ${ex.nightsTotal > 1 ? `
+          <div class="flex items-center justify-between gap-2 rounded-2xl border border-[#DAE9E4] bg-[#F2F8F6] px-3 py-2">
+            <span class="text-[11px] font-semibold text-[#2F5E52]">숙박 분할 항목 (${ex.nightIndex}/${ex.nightsTotal}박${ex.isPrepaid ? ' · 사전 결제' : ''})</span>
+            ${ex.splitGroupId ? `<button type="button" id="m-exp-del-group" class="rounded-lg bg-[#FBECE6] px-2.5 py-1 text-[11px] font-bold text-[#B85450] hover:opacity-80">묶음 전체 삭제</button>` : ''}
+          </div>` : ''}
+          <label class="flex cursor-pointer items-center gap-2 rounded-xl border border-[#EAE1D5] bg-[#FAF7F2] px-3 py-2 text-[11px] font-semibold text-[#5C5148]">
+            <input type="checkbox" name="isPrepaid" ${ex.isPrepaid ? 'checked' : ''} class="h-3.5 w-3.5 accent-[#D97757]" />
+            <span>사전 결제한 지출로 표시 (사전 지출 필터에도 함께 보임)</span>
+          </label>`}
           <div>
             <label class="mb-1 block font-bold text-[#5C5148]">메모</label>
             <input name="memo" value="${escapeHtml(ex.memo || '')}" placeholder="선택 입력" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-3 py-2 text-sm outline-none" />
@@ -2680,8 +2720,84 @@
       document.getElementById('m-cancel').addEventListener('click', closeModal);
       const curSel = document.getElementById('m-exp-currency');
       const amtLabel = document.getElementById('m-exp-amount-label');
+      const catSel = document.getElementById('m-exp-category');
+      const daySel = document.getElementById('m-exp-day');
+      const amtInput = document.querySelector('#m-exp-form input[name="amount"]');
+      const splitBox = document.getElementById('m-exp-split-box');
+      const splitChk = document.getElementById('m-exp-split-enable');
+      const splitFields = document.getElementById('m-exp-split-fields');
+      const splitStartSel = document.getElementById('m-exp-split-start');
+      const splitNightsInp = document.getElementById('m-exp-split-nights');
+      const splitPreview = document.getElementById('m-exp-split-preview');
+
+      function updateSplitPreview() {
+        if (!splitBox || !splitChk || !splitPreview) return;
+        const amt = Number(amtInput && amtInput.value) || 0;
+        const startD = Number(splitStartSel.value) || 1;
+        const nights = Math.max(2, Math.min(30, Number(splitNightsInp.value) || 2));
+        const endD = startD + nights - 1;
+        const isPre = Number(daySel.value) === -1;
+        const curCode = curSel.value || localCur;
+        const dayRange = `DAY${startD}~DAY${endD}`;
+        const preLabel = isPre ? '사전 결제 표시 + ' : '';
+        if (amt <= 0) {
+          splitPreview.textContent = `${preLabel}${dayRange}에 ${nights}건으로 분할됩니다.`;
+          return;
+        }
+        const isIntCur = curCode === 'JPY' || curCode === 'KRW';
+        const base = isIntCur ? Math.floor(amt / nights) : Math.floor((amt / nights) * 100) / 100;
+        const rem = isIntCur ? Math.round(amt - base * nights) : Number((amt - base * nights).toFixed(2));
+        const fmt = v => isIntCur ? Math.round(v).toLocaleString('ko-KR') : v.toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const remNote = rem > 0 ? ` (1박째 +${fmt(rem)})` : '';
+        const overNote = endD > totalDays ? ` · 주의: 여행 일정(${totalDays}일) 이후 날짜 포함` : '';
+        splitPreview.textContent = `${preLabel}${dayRange}에 ${nights}건 분할 · 1박 ${fmt(base)} ${curCode}${remNote}${overNote}`;
+      }
+
+      if (splitBox && catSel && splitChk) {
+        catSel.addEventListener('change', () => {
+          const isLodging = catSel.value === '숙박';
+          splitBox.classList.toggle('hidden', !isLodging);
+          if (!isLodging) {
+            splitChk.checked = false;
+            splitFields.classList.add('hidden');
+          } else {
+            updateSplitPreview();
+          }
+        });
+        splitChk.addEventListener('change', () => {
+          splitFields.classList.toggle('hidden', !splitChk.checked);
+          updateSplitPreview();
+        });
+        daySel.addEventListener('change', () => {
+          const d = Number(daySel.value);
+          if (d >= 1 && splitStartSel) splitStartSel.value = String(d);
+          updateSplitPreview();
+        });
+        splitStartSel.addEventListener('change', updateSplitPreview);
+        splitNightsInp.addEventListener('input', updateSplitPreview);
+        if (amtInput) amtInput.addEventListener('input', updateSplitPreview);
+      }
+
+      const delGroupBtn = document.getElementById('m-exp-del-group');
+      if (delGroupBtn && isEdit && existing.splitGroupId) {
+        delGroupBtn.addEventListener('click', async () => {
+          const gid = existing.splitGroupId;
+          const groupItems = state.expenses.filter(x => x.splitGroupId === gid);
+          const photoIds = [...new Set(groupItems.map(x => x.photoId).filter(Boolean))];
+          state.expenses = state.expenses.filter(x => x.splitGroupId !== gid);
+          for (const pid of photoIds) {
+            if (!state.expenses.some(x => x.photoId === pid)) await idbDeletePhoto(pid);
+          }
+          saveState();
+          closeModal();
+          renderAll();
+          showToast(`숙박 분할 ${groupItems.length}건을 모두 삭제했어요`);
+        });
+      }
+
       curSel.addEventListener('change', () => {
         amtLabel.textContent = `금액 (${curSel.value}) *`;
+        updateSplitPreview();
       });
       document.getElementById('m-exp-form').addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -2704,23 +2820,50 @@
             showToast('내부 저장소에 사진을 저장하지 못했어요');
           }
         }
+        const selectedDayVal = Number(fd.get('day'));
+        const curVal = fd.get('currency') || localCur;
+        const catVal = fd.get('category');
         const data = {
           title: fd.get('title').trim(),
-          currency: fd.get('currency') || localCur,
+          currency: curVal,
           amount,
           method: fd.get('method'),
-          category: fd.get('category'),
-          day: Number(fd.get('day')),
+          category: catVal,
+          day: selectedDayVal,
           memo: fd.get('memo').trim(),
+          placeId: ex.placeId || '',
           photoId: finalPhotoId,
           photo: finalInlinePhoto
         };
-        state.trip.lastExpCurrency = data.currency;
-        state.trip.lastExpDay = data.day;
-        state.trip.lastExpCategory = data.category;
+        state.trip.lastExpCurrency = curVal;
+        state.trip.lastExpDay = selectedDayVal;
+        state.trip.lastExpCategory = catVal;
         if (isEdit) {
+          data.isPrepaid = Boolean(fd.get('isPrepaid'));
           Object.assign(existing, data);
           showToast('지출 내역을 수정했어요');
+        } else if (splitChk && splitChk.checked && catVal === '숙박') {
+          const startD = Math.max(1, Number(splitStartSel.value) || 1);
+          const nights = Math.max(2, Math.min(30, Number(splitNightsInp.value) || 2));
+          const isPre = selectedDayVal === -1;
+          const isIntCur = curVal === 'JPY' || curVal === 'KRW';
+          const base = isIntCur ? Math.floor(amount / nights) : Math.floor((amount / nights) * 100) / 100;
+          const rem = isIntCur ? Math.round(amount - base * nights) : Number((amount - base * nights).toFixed(2));
+          const gid = uid('sg');
+          for (let i = 0; i < nights; i++) {
+            const nightAmt = i === 0 ? Number((base + rem).toFixed(isIntCur ? 0 : 2)) : base;
+            state.expenses.push({
+              id: uid('e'),
+              ...data,
+              amount: nightAmt,
+              day: startD + i,
+              isPrepaid: isPre,
+              splitGroupId: gid,
+              nightIndex: i + 1,
+              nightsTotal: nights
+            });
+          }
+          showToast(`숙박 지출을 ${nights}박으로 나눠 등록했어요`);
         } else {
           state.expenses.push({ id: uid('e'), ...data });
           showToast('지출을 추가했어요');
