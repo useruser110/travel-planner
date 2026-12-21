@@ -136,6 +136,9 @@
 
     <!-- TAB 5: TODO & SHOPPING -->
     <section id="view-todo" class="tab-view hidden fade-in space-y-4"></section>
+
+    <!-- TAB 6: MORE (더보기 메뉴) -->
+    <section id="view-more" class="tab-view hidden fade-in space-y-4"></section>
   </main>
 
   <!-- Bottom Navigation -->
@@ -165,11 +168,11 @@
         </span>
         <span>할 일</span>
       </button>
-      <button type="button" data-tab="places" class="tab-btn flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-semibold text-[#7C7065] transition hover:bg-[#FAF7F2]">
+      <button type="button" data-tab="more" class="tab-btn flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-semibold text-[#7C7065] transition hover:bg-[#FAF7F2]">
         <span class="tab-icon-wrap flex h-8 w-12 items-center justify-center rounded-full transition">
-          <i data-lucide="map-pin" class="h-[18px] w-[18px]"></i>
+          <i data-lucide="layout-grid" class="h-[18px] w-[18px]"></i>
         </span>
-        <span>장소</span>
+        <span>더보기</span>
       </button>
     </div>
   </nav>
@@ -1348,9 +1351,15 @@
       return memo.includes('숙소') || /호텔|숙소|료칸|hotel|ryokan|hostel/i.test(name);
     }
 
+    function getDayBackups(dayNum) {
+      return state.places
+        .filter(p => !p.hidden && getPlaceDays(p).includes(dayNum) && getPlaceDaySlot(p, dayNum).isBackup === true)
+        .map(p => ({ ...p, _raw: p, _day: dayNum }));
+    }
+
     function getDayPlaces(dayNum) {
       return state.places
-        .filter(p => !p.hidden && getPlaceDays(p).includes(dayNum))
+        .filter(p => !p.hidden && getPlaceDays(p).includes(dayNum) && !getPlaceDaySlot(p, dayNum).isBackup)
         .map(p => {
           const slot = getPlaceDaySlot(p, dayNum);
           const hasOrder = typeof slot.order === 'number' && !Number.isNaN(slot.order);
@@ -1380,6 +1389,349 @@
       document.getElementById('header-trip-dates').textContent = getTripDateRangeText();
     }
 
+
+    const GEMINI_KEY_STORAGE = 'travel_planner_gemini_api_key';
+    const DIET_NOTES_STORAGE = 'travel_planner_diet_notes';
+    const PHRASE_HISTORY_STORAGE = 'travel_planner_phrase_history_v1';
+    const VOUCHERS_STORAGE = 'travel_planner_vouchers_v1';
+
+    function getGeminiApiKey() {
+      try { return localStorage.getItem(GEMINI_KEY_STORAGE) || ''; } catch (_) { return ''; }
+    }
+    function setGeminiApiKey(val) {
+      try {
+        if (val) localStorage.setItem(GEMINI_KEY_STORAGE, val.trim());
+        else localStorage.removeItem(GEMINI_KEY_STORAGE);
+      } catch (_) {}
+    }
+    function getDietNotes() {
+      try { return localStorage.getItem(DIET_NOTES_STORAGE) || ''; } catch (_) { return ''; }
+    }
+    function setDietNotes(val) {
+      try { localStorage.setItem(DIET_NOTES_STORAGE, (val || '').trim()); } catch (_) {}
+    }
+    function getVouchers() {
+      try {
+        const arr = JSON.parse(localStorage.getItem(VOUCHERS_STORAGE) || '[]');
+        return Array.isArray(arr) ? arr : [];
+      } catch (_) { return []; }
+    }
+    function saveVouchers(arr) {
+      try { localStorage.setItem(VOUCHERS_STORAGE, JSON.stringify(arr)); } catch (_) {}
+    }
+    function getPhraseHistory() {
+      try {
+        const arr = JSON.parse(localStorage.getItem(PHRASE_HISTORY_STORAGE) || '[]');
+        return Array.isArray(arr) ? arr : [];
+      } catch (_) { return []; }
+    }
+    function savePhraseHistory(arr) {
+      try { localStorage.setItem(PHRASE_HISTORY_STORAGE, JSON.stringify(arr.slice(0, 8))); } catch (_) {}
+    }
+
+    async function callGeminiText(promptText) {
+      const apiKey = getGeminiApiKey();
+      if (!apiKey) throw new Error('NO_API_KEY');
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ parts: [{ text: promptText }] }] })
+      });
+      if (!res.ok) {
+        const errTxt = await res.text().catch(() => '');
+        throw new Error(`API 오류 (${res.status}) ${errTxt.slice(0, 80)}`);
+      }
+      const data = await res.json();
+      const text = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts
+        ? data.candidates[0].content.parts.map(p => p.text || '').join('').trim()
+        : '';
+      if (!text) throw new Error('번역 결과를 받지 못했어요');
+      return text;
+    }
+
+    function openFullscreenPhrase(translated, original = '', langLabel = '') {
+      const existing = document.getElementById('fs-phrase-overlay');
+      if (existing) existing.remove();
+      const wrap = document.createElement('div');
+      wrap.id = 'fs-phrase-overlay';
+      wrap.className = 'fixed inset-0 z-[80] flex flex-col justify-between bg-white p-6 text-[#1A1A1A]';
+      wrap.innerHTML = `
+        <div class="flex items-center justify-between">
+          <span class="rounded-full bg-[#F4EFE7] px-3 py-1 text-xs font-bold text-[#6D6257]">${escapeHtml(langLabel || '현지어 카드')}</span>
+          <button type="button" id="fs-phrase-close" class="flex h-10 w-10 items-center justify-center rounded-full bg-[#F4EFE7] text-[#2C2621] font-bold text-lg">✕</button>
+        </div>
+        <div class="flex flex-1 flex-col items-center justify-center px-2 text-center">
+          <p class="w-full break-words font-extrabold leading-snug tracking-tight text-[#111111]" style="font-size: clamp(28px, 8.5vw, 58px);">${escapeHtml(translated)}</p>
+        </div>
+        <div class="border-t border-[#EAE1D5] pt-4 text-center">
+          ${original ? `<p class="text-sm font-semibold text-[#6D6257]">${escapeHtml(original)}</p>` : ''}
+          <p class="mt-1 text-[11px] text-[#9A8E82]">화면을 닫으려면 오른쪽 위 ✕ 버튼을 눌러주세요</p>
+        </div>
+      `;
+      document.body.appendChild(wrap);
+      wrap.querySelector('#fs-phrase-close').addEventListener('click', () => wrap.remove());
+    }
+
+    function openPhraseTranslatorModal() {
+      const history = getPhraseHistory();
+      const langs = ['일본어', '영어', '중국어(간체)', '중국어(번체)', '태국어', '베트남어'];
+      const hasKey = Boolean(getGeminiApiKey());
+      openModal(`
+        <div class="mb-3 flex items-center justify-between">
+          <h3 class="text-base font-extrabold text-[#2C2621]">현지어 큰 글씨 번역 카드</h3>
+          <button type="button" id="m-close" class="text-[#7C7065]"><i data-lucide="x" class="h-5 w-5"></i></button>
+        </div>
+        ${!hasKey ? `
+          <div class="mb-3 rounded-2xl border border-[#E8CFC4] bg-[#FBECE6] px-3 py-2.5 text-[11px] font-semibold text-[#B85450]">
+            실시간 번역을 쓰려면 <b>설정</b>에서 <b>Gemini API 키</b>를 먼저 입력해 주세요. (최근 번역 기록은 오프라인에서도 바로 열 수 있어요.)
+            <button type="button" id="m-phrase-go-settings" class="mt-1.5 block rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-[#C25C3B] shadow-sm">설정 열기</button>
+          </div>
+        ` : ''}
+        <form id="m-phrase-form" class="space-y-3 text-xs">
+          <div>
+            <label class="mb-1 block font-bold text-[#5C5148]">번역 언어</label>
+            <select id="m-phrase-lang" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-3 py-2 text-sm outline-none">
+              ${langs.map(l => `<option value="${l}" ${(state.trip.phraseLang || '일본어') === l ? 'selected' : ''}>${l}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="mb-1 block font-bold text-[#5C5148]">전달할 말 (한국어)</label>
+            <textarea id="m-phrase-input" rows="3" placeholder="예: 얼음 빼고 주세요 / 체크인 전에 짐 맡길 수 있나요?" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-3 py-2.5 text-sm outline-none focus:border-[#D97757]"></textarea>
+          </div>
+          <button type="submit" id="m-phrase-submit" class="w-full rounded-2xl bg-[#D97757] py-3 text-sm font-extrabold text-white shadow-sm hover:opacity-90">번역해서 큰 글씨로 띄우기</button>
+        </form>
+        ${history.length > 0 ? `
+          <div class="mt-4 border-t border-[#EAE1D5] pt-3">
+            <p class="mb-2 text-[11px] font-bold text-[#7C7065]">최근 번역 (오프라인에서도 바로 보기)</p>
+            <div class="space-y-1.5 max-h-48 overflow-y-auto">
+              ${history.map((h, i) => `
+                <button type="button" data-reopen-phrase="${i}" class="flex w-full items-center justify-between gap-2 rounded-xl border border-[#EAE1D5] bg-[#FAF7F2] px-3 py-2 text-left hover:bg-[#F4EFE7]">
+                  <div class="min-w-0">
+                    <p class="truncate text-xs font-extrabold text-[#2C2621]">${escapeHtml(h.translated)}</p>
+                    <p class="truncate text-[10px] text-[#7C7065]">${escapeHtml(h.lang)} · ${escapeHtml(h.original)}</p>
+                  </div>
+                  <i data-lucide="maximize-2" class="h-3.5 w-3.5 shrink-0 text-[#4A6FA5]"></i>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
+      `);
+      document.getElementById('m-close').addEventListener('click', closeModal);
+      document.getElementById('m-phrase-go-settings')?.addEventListener('click', openSettingsModal);
+      document.querySelectorAll('[data-reopen-phrase]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const item = history[Number(btn.dataset.reopenPhrase)];
+          if (item) openFullscreenPhrase(item.translated, item.original, item.lang);
+        });
+      });
+      document.getElementById('m-phrase-form').addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const text = (document.getElementById('m-phrase-input').value || '').trim();
+        const lang = document.getElementById('m-phrase-lang').value || '일본어';
+        if (!text) return;
+        state.trip.phraseLang = lang;
+        saveState();
+        const btn = document.getElementById('m-phrase-submit');
+        btn.disabled = true;
+        btn.textContent = '번역 중…';
+        try {
+          const prompt = `다음 한국어 문장을 여행지에서 기사님이나 점원에게 바로 보여주기 좋은 자연스럽고 정중한 ${lang} 문장 **딱 한 문장**으로만 번역해줘. 설명, 따옴표, 발음 표기 없이 번역문만 출력해.
+
+${text}`;
+          const translated = await callGeminiText(prompt);
+          const nextHist = [{ original: text, translated, lang, ts: Date.now() }, ...getPhraseHistory().filter(x => x.original !== text || x.lang !== lang)];
+          savePhraseHistory(nextHist);
+          openFullscreenPhrase(translated, text, lang);
+        } catch (err) {
+          if (err && err.message === 'NO_API_KEY') {
+            showToast('설정에서 Gemini API 키를 먼저 입력해 주세요');
+          } else {
+            showToast('번역 실패: API 키 또는 네트워크를 확인해 주세요');
+          }
+        } finally {
+          btn.disabled = false;
+          btn.textContent = '번역해서 큰 글씨로 띄우기';
+        }
+      });
+    }
+
+    function openVoucherDrawerModal() {
+      const vouchers = getVouchers();
+      const cats = ['항공권', '패스', '입장권', '숙소 바우처', '기타'];
+      openModal(`
+        <div class="mb-3 flex items-center justify-between">
+          <h3 class="text-base font-extrabold text-[#2C2621]">티켓 / QR 서랍 <span class="ml-1 text-xs font-bold text-[#7C7065]">${vouchers.length}/10</span></h3>
+          <button type="button" id="m-close" class="text-[#7C7065]"><i data-lucide="x" class="h-5 w-5"></i></button>
+        </div>
+        <p class="mb-3 text-[11px] text-[#7C7065]">기기 내부(IndexedDB)에만 저장되어 <b>비행기 모드에서도 바로 열립니다.</b></p>
+        ${vouchers.length < 10 ? `
+          <form id="m-voucher-form" class="mb-4 space-y-2 rounded-2xl border border-[#EAE1D5] bg-[#FAF7F2] p-3 text-xs">
+            <div class="grid grid-cols-3 gap-2">
+              <input id="m-v-title" required placeholder="예: 왕복 항공권 QR" class="col-span-2 rounded-xl border border-[#E8DFD3] bg-white px-2.5 py-2 text-xs outline-none" />
+              <select id="m-v-cat" class="rounded-xl border border-[#E8DFD3] bg-white px-2 py-2 text-xs outline-none">
+                ${cats.map(c => `<option value="${c}">${c}</option>`).join('')}
+              </select>
+            </div>
+            <div class="flex items-center gap-2">
+              <input id="m-v-file" type="file" accept="image/*" required class="block w-full text-[11px] text-[#5C5148] file:mr-2 file:rounded-lg file:border-0 file:bg-white file:px-2.5 file:py-1.5 file:text-[11px] file:font-bold file:text-[#5C5148]" />
+              <button type="submit" id="m-v-submit" class="shrink-0 rounded-xl bg-[#D97757] px-3.5 py-2 text-[11px] font-bold text-white">추가</button>
+            </div>
+          </form>
+        ` : `<div class="mb-3 rounded-xl bg-[#FDF5E6] px-3 py-2 text-[11px] font-semibold text-[#7A5415]">최대 10장까지 등록할 수 있어요. 기존 항목을 삭제 후 추가해 주세요.</div>`}
+        <div class="space-y-2 max-h-72 overflow-y-auto">
+          ${vouchers.length === 0
+            ? `<p class="py-6 text-center text-xs text-[#7C7065]">등록된 티켓이나 QR 이미지가 없어요.</p>`
+            : vouchers.map(v => `
+              <div class="flex items-center justify-between gap-2 rounded-2xl border border-[#EAE1D5] bg-white px-3 py-2.5 shadow-sm">
+                <button type="button" data-open-voucher="${v.id}" class="flex min-w-0 flex-1 items-center gap-2.5 text-left">
+                  <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#EBF1F8] text-[#4A6FA5]"><i data-lucide="qr-code" class="h-4 w-4"></i></span>
+                  <div class="min-w-0">
+                    <p class="truncate text-xs font-extrabold text-[#2C2621]">${escapeHtml(v.title)}</p>
+                    <p class="text-[10px] font-semibold text-[#7C7065]">${escapeHtml(v.category || '기타')} · 탭해서 크게 보기</p>
+                  </div>
+                </button>
+                <button type="button" data-del-voucher="${v.id}" class="shrink-0 text-[#B85450] hover:opacity-70" title="삭제">
+                  <i data-lucide="trash-2" class="h-4 w-4"></i>
+                </button>
+              </div>
+            `).join('')}
+        </div>
+      `);
+      document.getElementById('m-close').addEventListener('click', closeModal);
+      document.getElementById('m-voucher-form')?.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const title = (document.getElementById('m-v-title').value || '').trim();
+        const category = document.getElementById('m-v-cat').value || '기타';
+        const fileInp = document.getElementById('m-v-file');
+        const file = fileInp.files && fileInp.files[0];
+        if (!title || !file) return;
+        const btn = document.getElementById('m-v-submit');
+        btn.disabled = true;
+        btn.textContent = '저장 중…';
+        try {
+          // High quality compression so QR codes stay razor sharp for scanners
+          const dataUrl = await compressImageFile(file, 1600, 0.92);
+          const pid = uid('qr');
+          await idbPutPhoto(pid, dataUrl);
+          const next = [{ id: uid('v'), title, category, photoId: pid, ts: Date.now() }, ...getVouchers()].slice(0, 10);
+          saveVouchers(next);
+          showToast('티켓/QR을 기기에 저장했어요');
+          openVoucherDrawerModal();
+          renderMore();
+        } catch (err) {
+          showToast('저장하지 못했어요. 다시 시도해 주세요');
+          btn.disabled = false;
+          btn.textContent = '추가';
+        }
+      });
+      document.querySelectorAll('[data-open-voucher]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const v = getVouchers().find(x => x.id === btn.dataset.openVoucher);
+          if (!v) return;
+          const src = await idbGetPhoto(v.photoId);
+          if (!src) { showToast('저장된 이미지를 찾을 수 없어요'); return; }
+          const existing = document.getElementById('fs-voucher-overlay');
+          if (existing) existing.remove();
+          const ov = document.createElement('div');
+          ov.id = 'fs-voucher-overlay';
+          ov.className = 'fixed inset-0 z-[80] flex flex-col justify-between bg-white p-4';
+          ov.innerHTML = `
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <p class="truncate text-sm font-extrabold text-[#111111]">${escapeHtml(v.title)}</p>
+                <p class="text-[11px] font-semibold text-[#6D6257]">${escapeHtml(v.category || '기타')} · 오프라인 저장본</p>
+              </div>
+              <button type="button" id="fs-v-close" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#F4EFE7] text-[#2C2621] font-bold text-lg">✕</button>
+            </div>
+            <div class="flex flex-1 items-center justify-center overflow-auto py-3">
+              <img src="${src}" alt="${escapeHtml(v.title)}" class="max-h-full max-w-full object-contain" />
+            </div>
+            <p class="text-center text-[11px] text-[#9A8E82]">스캔 시 화면 밝기를 최대로 올려주세요</p>
+          `;
+          document.body.appendChild(ov);
+          ov.querySelector('#fs-v-close').addEventListener('click', () => ov.remove());
+        });
+      });
+      document.querySelectorAll('[data-del-voucher]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const id = btn.dataset.delVoucher;
+          const cur = getVouchers();
+          const target = cur.find(x => x.id === id);
+          if (target && target.photoId) await idbDeletePhoto(target.photoId);
+          saveVouchers(cur.filter(x => x.id !== id));
+          showToast('삭제했어요');
+          openVoucherDrawerModal();
+          renderMore();
+        });
+      });
+    }
+
+    function renderMore() {
+      const el = document.getElementById('view-more');
+      if (!el) return;
+      const vCount = getVouchers().length;
+      const pCount = state.places.filter(p => !p.hidden).length;
+      const hasKey = Boolean(getGeminiApiKey());
+      el.innerHTML = `
+        <div class="px-1">
+          <h2 class="text-base font-extrabold text-[#2C2621]">더보기</h2>
+          <p class="text-xs text-[#7C7065]">여행 도구와 저장 장소를 한곳에 모았어요.</p>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <button type="button" id="more-go-places" class="card flex flex-col items-start gap-2.5 p-4 text-left transition hover:border-[#D97757]/50">
+            <span class="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#FBECE6] text-[#D97757]"><i data-lucide="map-pin" class="h-5 w-5"></i></span>
+            <div>
+              <p class="text-sm font-extrabold text-[#2C2621]">저장 장소</p>
+              <p class="mt-0.5 text-[11px] text-[#7C7065]">${pCount}곳 · 검색 및 관리</p>
+            </div>
+          </button>
+          <button type="button" id="more-go-voucher" class="card flex flex-col items-start gap-2.5 p-4 text-left transition hover:border-[#4A6FA5]/50">
+            <span class="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#EBF1F8] text-[#4A6FA5]"><i data-lucide="qr-code" class="h-5 w-5"></i></span>
+            <div>
+              <p class="text-sm font-extrabold text-[#2C2621]">티켓 / QR 서랍</p>
+              <p class="mt-0.5 text-[11px] text-[#7C7065]">${vCount}/10장 · 오프라인 지원</p>
+            </div>
+          </button>
+          <button type="button" id="more-go-phrase" class="card flex flex-col items-start gap-2.5 p-4 text-left transition hover:border-[#4F7A6E]/50">
+            <span class="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#E8F2EF] text-[#4F7A6E]"><i data-lucide="languages" class="h-5 w-5"></i></span>
+            <div>
+              <p class="text-sm font-extrabold text-[#2C2621]">현지어 큰 글씨</p>
+              <p class="mt-0.5 text-[11px] text-[#7C7065]">입력 → 즉시 번역 카드</p>
+            </div>
+          </button>
+          <button type="button" id="more-go-menu" class="card flex flex-col items-start gap-2.5 p-4 text-left transition hover:border-[#D97757]/50">
+            <span class="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#FDF5E6] text-[#A6701A]"><i data-lucide="utensils" class="h-5 w-5"></i></span>
+            <div>
+              <p class="text-sm font-extrabold text-[#2C2621]">메뉴판 번역/추천</p>
+              <p class="mt-0.5 text-[11px] text-[#7C7065]">2단계(v29)에서 추가 예정</p>
+            </div>
+          </button>
+          <button type="button" id="more-go-cart" class="card flex flex-col items-start gap-2.5 p-4 text-left transition hover:border-[#4F7A6E]/50">
+            <span class="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#F1EAF8] text-[#6D4EA1]"><i data-lucide="shopping-basket" class="h-5 w-5"></i></span>
+            <div>
+              <p class="text-sm font-extrabold text-[#2C2621]">마트 장바구니</p>
+              <p class="mt-0.5 text-[11px] text-[#7C7065]">3단계(v30)에서 추가 예정</p>
+            </div>
+          </button>
+          <button type="button" id="more-go-settings" class="card flex flex-col items-start gap-2.5 p-4 text-left transition hover:border-[#2C2621]/40">
+            <span class="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#F4EFE7] text-[#5C5148]"><i data-lucide="settings" class="h-5 w-5"></i></span>
+            <div>
+              <p class="text-sm font-extrabold text-[#2C2621]">설정 / 공유</p>
+              <p class="mt-0.5 text-[11px] text-[#7C7065]">${hasKey ? 'API 키 등록됨' : 'API 키 미등록'}</p>
+            </div>
+          </button>
+        </div>
+      `;
+      el.querySelector('#more-go-places')?.addEventListener('click', () => switchTab('places'));
+      el.querySelector('#more-go-voucher')?.addEventListener('click', openVoucherDrawerModal);
+      el.querySelector('#more-go-phrase')?.addEventListener('click', openPhraseTranslatorModal);
+      el.querySelector('#more-go-menu')?.addEventListener('click', () => showToast('메뉴판 번역/추천은 다음 단계(v29)에서 열립니다'));
+      el.querySelector('#more-go-cart')?.addEventListener('click', () => showToast('마트 장바구니 계산기는 3단계(v30)에서 열립니다'));
+      el.querySelector('#more-go-settings')?.addEventListener('click', openSettingsModal);
+    }
+
     function renderAll() {
       updateHeader();
       if (ui.selectedDay > state.trip.days) ui.selectedDay = 1;
@@ -1388,6 +1740,7 @@
       renderSchedule();
       renderExpenses();
       renderTodo();
+      renderMore();
       if (window.lucide) lucide.createIcons();
     }
 
@@ -1397,7 +1750,7 @@
       const activeSec = document.getElementById(`view-${tab}`);
       if (activeSec) activeSec.classList.remove('hidden');
       document.querySelectorAll('.tab-btn').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.tab === tab);
+        btn.classList.toggle('active', btn.dataset.tab === (tab === 'places' ? 'more' : tab));
       });
       if (tab === 'expenses') {
         renderExpenseChart();
@@ -2004,6 +2357,9 @@
                           <button type="button" data-sch-edit="${p.id}" title="수정" class="flex h-7 w-7 items-center justify-center rounded-lg bg-[#F4EFE7] text-[#6D6257]">
                             <i data-lucide="pencil" class="h-3.5 w-3.5"></i>
                           </button>
+                          <button type="button" data-sch-to-backup="${p.id}" title="예비 후보(플랜 B)로 이동" class="flex h-7 w-7 items-center justify-center rounded-lg bg-[#F4EFE7] text-[#5C5148]">
+                            <i data-lucide="bookmark" class="h-3.5 w-3.5"></i>
+                          </button>
                           <button type="button" data-sch-remove="${p.id}" title="일정에서 빼기" class="flex h-7 w-7 items-center justify-center rounded-lg bg-[#F4EFE7] text-[#B85450]">
                             <i data-lucide="x" class="h-3.5 w-3.5"></i>
                           </button>
@@ -2049,6 +2405,34 @@
           </div>
         </div>
         <div id="sch-timeline-list" class="space-y-2">${timelineHtml}</div>
+        ${(() => {
+          const backups = getDayBackups(ui.selectedDay);
+          const openAttr = ui.backupOpen ? 'open' : '';
+          return `
+            <details id="sch-backup-drawer" ${openAttr} class="card overflow-hidden">
+              <summary class="flex cursor-pointer list-none items-center justify-between px-4 py-3 text-xs font-extrabold text-[#5C5148] hover:bg-[#FAF7F2]">
+                <span class="inline-flex items-center gap-1.5"><i data-lucide="bookmark" class="h-4 w-4 text-[#4F7A6E]"></i>예비 후보 (플랜 B) <span class="rounded-full bg-[#E8F2EF] px-2 py-0.5 text-[10px] font-bold text-[#3C6A5E]">${backups.length}곳</span></span>
+                <span class="text-[11px] font-semibold text-[#9A8E82]">눌러서 펼치기</span>
+              </summary>
+              <div class="border-t border-[#EAE1D5] bg-[#FAF7F2] p-3 space-y-2">
+                ${backups.length === 0
+                  ? `<p class="py-3 text-center text-[11px] text-[#7C7065]">메인 일정 카드의 책갈피 아이콘을 누르면 이곳(플랜 B)으로 내려옵니다.</p>`
+                  : backups.map(bp => `
+                    <div class="flex items-center justify-between gap-2 rounded-xl border border-[#EAE1D5] bg-white px-3 py-2">
+                      <div class="min-w-0">
+                        <p class="truncate text-xs font-extrabold text-[#2C2621]">${escapeHtml(bp.name)}</p>
+                        <p class="truncate text-[10px] text-[#7C7065]">${escapeHtml(bp.category)}${bp.area ? ` · ${escapeHtml(bp.area)}` : ''}</p>
+                      </div>
+                      <div class="flex shrink-0 items-center gap-1">
+                        <button type="button" data-sch-promote="${bp.id}" class="rounded-lg bg-[#E8F2EF] px-2.5 py-1 text-[10px] font-bold text-[#3C6A5E] hover:opacity-80">일정으로 올리기</button>
+                        <button type="button" data-sch-remove="${bp.id}" title="삭제" class="flex h-6 w-6 items-center justify-center rounded-lg bg-[#F4EFE7] text-[#B85450]"><i data-lucide="x" class="h-3 w-3"></i></button>
+                      </div>
+                    </div>
+                  `).join('')}
+              </div>
+            </details>
+          `;
+        })()}
       `;
 
       el.querySelectorAll('[data-sch-day]').forEach(btn => {
@@ -2233,6 +2617,31 @@
             pill.classList.remove('hidden');
           }
         }
+      });
+      el.querySelector('#sch-backup-drawer')?.addEventListener('toggle', (ev) => {
+        ui.backupOpen = ev.target.open;
+      });
+      el.querySelectorAll('[data-sch-to-backup]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const p = state.places.find(x => x.id === btn.dataset.schToBackup);
+          if (!p) return;
+          setPlaceDaySlot(p, ui.selectedDay, { isBackup: true });
+          ui.backupOpen = true;
+          saveState();
+          renderAll();
+          showToast('예비 후보(플랜 B)로 옮겼어요');
+        });
+      });
+      el.querySelectorAll('[data-sch-promote]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const p = state.places.find(x => x.id === btn.dataset.schPromote);
+          if (!p) return;
+          const mainLen = getDayPlaces(ui.selectedDay).length;
+          setPlaceDaySlot(p, ui.selectedDay, { isBackup: false, order: mainLen });
+          saveState();
+          renderAll();
+          showToast('메인 일정으로 올렸어요');
+        });
       });
       el.querySelectorAll('[data-sch-remove]').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -3419,7 +3828,7 @@
       const t = state.trip;
       openModal(`
         <div class="mb-4 flex items-center justify-between">
-          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v27</span></h3>
+          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v28</span></h3>
           <button type="button" id="m-close" class="text-[#7C7065]"><i data-lucide="x" class="h-5 w-5"></i></button>
         </div>
         <form id="m-set-form" class="space-y-3 text-xs">
@@ -3454,9 +3863,26 @@
               </select>
             </div>
           </div>
-          <div>
-            <label class="mb-1 block font-bold text-[#5C5148]">수동 환율 (1통화 → 원)</label>
-            <input name="fxRate" type="number" step="0.0001" value="${Number(t.fxRate) || 1}" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-3 py-2 text-sm outline-none" />
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="mb-1 block font-bold text-[#5C5148]">수동 환율 (1통화 → 원)</label>
+              <input name="fxRate" type="number" step="0.0001" value="${Number(t.fxRate) || 1}" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-3 py-2 text-sm outline-none" />
+            </div>
+            <div>
+              <label class="mb-1 block font-bold text-[#5C5148]">면세 기준 금액 (${escapeHtml(t.currency || 'JPY')})</label>
+              <input name="taxFreeMin" type="number" min="0" value="${t.taxFreeMin !== undefined ? Number(t.taxFreeMin) : ((t.currency || 'JPY') === 'JPY' ? 5500 : 0)}" placeholder="5500" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-3 py-2 text-sm outline-none" />
+            </div>
+          </div>
+          <div class="space-y-2 rounded-2xl border border-[#E8DFD3] bg-[#FAF7F2] p-3">
+            <p class="text-[11px] font-extrabold text-[#2C2621]">AI 번역 · 스캔 설정 (이 기기에만 저장)</p>
+            <div>
+              <label class="mb-1 block text-[11px] font-bold text-[#5C5148]">Gemini API 키</label>
+              <input name="geminiKey" type="password" value="${escapeHtml(getGeminiApiKey())}" placeholder="AIza..." autocomplete="off" class="w-full rounded-xl border border-[#E8DFD3] bg-white px-3 py-2 text-xs outline-none" />
+            </div>
+            <div>
+              <label class="mb-1 block text-[11px] font-bold text-[#5C5148]">내 식성 / 알레르기 조건 (메뉴판 분석용)</label>
+              <input name="dietNotes" value="${escapeHtml(getDietNotes())}" placeholder="예: 갑각류 알레르기, 고수 제외, 매운 음식 선호" class="w-full rounded-xl border border-[#E8DFD3] bg-white px-3 py-2 text-xs outline-none" />
+            </div>
           </div>
           <div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#DAE9E4] bg-[#F2F8F6] px-3 py-2.5">
             <span class="text-[11px] font-bold text-[#2F5E52]">친구에게 일정만 공유하기</span>
@@ -3527,6 +3953,9 @@
         state.trip.currencySymbol = symMap[cur] || '';
         state.trip.fxRate = cur === 'KRW' ? 1 : (Number(fd.get('fxRate')) || 1);
         state.trip.fxUpdated = '직접 입력';
+        state.trip.taxFreeMin = Math.max(0, Number(fd.get('taxFreeMin')) || 0);
+        setGeminiApiKey(String(fd.get('geminiKey') || ''));
+        setDietNotes(String(fd.get('dietNotes') || ''));
         state.trip.isSample = false;
         saveState();
         closeModal();
