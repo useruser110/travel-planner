@@ -301,7 +301,7 @@
         if (data && data.routes && data.routes[0]) {
           const r = data.routes[0];
           const km = r.distance / 1000;
-          const min = Math.max(1, Math.round(r.duration / 60));
+          const min = profile === 'foot' ? Math.max(1, Math.round(r.distance / 75)) : Math.max(1, Math.round(r.duration / 60));
           const distStr = km < 1 ? `${Math.round(r.distance)}m` : `${km.toFixed(1)}km`;
           const text = `${distStr} · 약 ${min}분`;
           osrmCache[key] = { text, km, min };
@@ -2017,25 +2017,14 @@
                 ${linkedExpensesHtml}
 
                 ${nextPlace ? `
-                  <div class="ml-4 flex flex-wrap items-center justify-between gap-2 border-l-2 border-dashed border-[#D3C7B8] pl-4 py-1">
-                    <div class="flex flex-wrap items-center gap-1.5 text-xs">
-                      <select data-sch-tr="${p.id}" class="rounded-lg border border-[#E8DFD3] bg-white px-2 py-1 text-xs font-semibold text-[#5C5148] outline-none">
-                        ${trOptions}
-                      </select>
-                      <span data-osrm-leg="${p.id}" data-osrm-to="${nextPlace.id}" data-osrm-mode="${escapeHtml(p.transportToNext || '도보')}" class="hidden rounded-md bg-[#E8F2EF] px-1.5 py-0.5 text-[10px] font-bold text-[#3C6A5E]"></span>
-                      <input type="text" data-sch-note="${p.id}" value="${escapeHtml(p.noteToNext || '')}" placeholder="이동 시간/메모" class="w-32 rounded-lg border border-[#E8DFD3] bg-white px-2 py-1 text-xs text-[#5C5148] outline-none sm:w-40" />
-                    </div>
-                    <div class="flex items-center gap-1">
-                      ${['지하철', '버스', 'JR열차'].includes(p.transportToNext) ? `
-                        <a href="${escapeHtml(mapsDirUrl(p.name, nextPlace.name, state.trip.destination, 'transit'))}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 rounded-lg bg-[#FBECE6] px-2.5 py-1 text-[11px] font-bold text-[#C25C3B] hover:opacity-80">
-                          실시간 차편 <i data-lucide="clock" class="h-3 w-3"></i>
-                        </a>
-                      ` : `
-                        <a href="${escapeHtml(mapsDirUrl(p.name, nextPlace.name, state.trip.destination, p.transportToNext === '도보' ? 'walking' : (p.transportToNext === '직접운전' || p.transportToNext === '택시' ? 'driving' : '')))}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 rounded-lg bg-[#EBF1F8] px-2.5 py-1 text-[11px] font-bold text-[#3C6196] hover:opacity-80">
-                          경로 <i data-lucide="arrow-up-right" class="h-3 w-3"></i>
-                        </a>
-                      `}
-                    </div>
+                  <div class="ml-4 flex flex-nowrap items-center gap-1.5 border-l-2 border-dashed border-[#D3C7B8] pl-3.5 py-1">
+                    <select data-sch-tr="${p.id}" class="shrink-0 rounded-lg border border-[#E8DFD3] bg-white px-1.5 py-1 text-xs font-semibold text-[#5C5148] outline-none">
+                      ${trOptions}
+                    </select>
+                    <input type="text" data-sch-note="${p.id}" data-osrm-leg="${p.id}" data-osrm-to="${nextPlace.id}" data-osrm-mode="${escapeHtml(p.transportToNext || '도보')}" value="${escapeHtml(p.noteToNext || '')}" placeholder="이동 시간/메모" class="min-w-0 flex-1 rounded-lg border border-[#E8DFD3] bg-white px-2 py-1 text-xs text-[#5C5148] placeholder:font-semibold placeholder:text-[#4F7A6E]/80 outline-none" />
+                    <a href="${escapeHtml(mapsDirUrl(p.name, nextPlace.name, state.trip.destination, ['지하철', '버스', 'JR열차'].includes(p.transportToNext) ? 'transit' : (p.transportToNext === '도보' ? 'walking' : (p.transportToNext === '직접운전' || p.transportToNext === '택시' ? 'driving' : ''))))}" target="_blank" rel="noopener noreferrer" class="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-[#EBF1F8] px-2.5 py-1 text-[11px] font-bold text-[#3C6196] whitespace-nowrap hover:opacity-80">
+                      경로 <i data-lucide="arrow-up-right" class="h-3 w-3"></i>
+                    </a>
                   </div>
                 ` : ''}
               </div>
@@ -2237,8 +2226,12 @@
         if (!pFrom || !pTo) return;
         const leg = await fetchOsrmLeg(pFrom, pTo, mode);
         if (leg && pill.isConnected) {
-          pill.textContent = leg.text;
-          pill.classList.remove('hidden');
+          if (pill.tagName === 'INPUT') {
+            if (!pill.value) pill.placeholder = leg.text;
+          } else {
+            pill.textContent = leg.text;
+            pill.classList.remove('hidden');
+          }
         }
       });
       el.querySelectorAll('[data-sch-remove]').forEach(btn => {
@@ -3426,7 +3419,7 @@
       const t = state.trip;
       openModal(`
         <div class="mb-4 flex items-center justify-between">
-          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v26</span></h3>
+          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v27</span></h3>
           <button type="button" id="m-close" class="text-[#7C7065]"><i data-lucide="x" class="h-5 w-5"></i></button>
         </div>
         <form id="m-set-form" class="space-y-3 text-xs">
