@@ -1815,6 +1815,489 @@ recommended는 3~5개, avoid는 조건에 해당하는 메뉴가 있을 때만 �
       wrap.querySelector('#fs-phrase-close').addEventListener('click', () => wrap.remove());
     }
 
+    const MART_CART_STORAGE = 'travel_planner_mart_cart_v1';
+    function getDefaultMartCart() {
+      return {
+        items: [],
+        taxMode: 'ex',
+        storeName: '',
+        coupon: { type: 'none', value: 0, minSpend: 0, label: '' }
+      };
+    }
+    function loadMartCart() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(MART_CART_STORAGE) || 'null');
+        if (!raw || typeof raw !== 'object') return getDefaultMartCart();
+        return {
+          items: Array.isArray(raw.items) ? raw.items : [],
+          taxMode: raw.taxMode === 'in' ? 'in' : 'ex',
+          storeName: String(raw.storeName || ''),
+          coupon: raw.coupon && typeof raw.coupon === 'object'
+            ? {
+                type: ['none', 'percent', 'fixed'].includes(raw.coupon.type) ? raw.coupon.type : 'none',
+                value: Number(raw.coupon.value) || 0,
+                minSpend: Number(raw.coupon.minSpend) || 0,
+                label: String(raw.coupon.label || '')
+              }
+            : { type: 'none', value: 0, minSpend: 0, label: '' }
+        };
+      } catch (_) {
+        return getDefaultMartCart();
+      }
+    }
+    function saveMartCart(cart) {
+      try { localStorage.setItem(MART_CART_STORAGE, JSON.stringify(cart)); } catch (_) {}
+    }
+
+    function openMartCartModal() {
+      const hasKey = Boolean(getGeminiApiKey());
+      const curCode = state.trip.currency || 'JPY';
+      const curSym = state.trip.currencySymbol || (curCode === 'JPY' ? '¥' : (curCode === 'KRW' ? '₩' : curCode + ' '));
+      const isIntCur = curCode === 'JPY' || curCode === 'KRW';
+      const taxFreeMin = state.trip.taxFreeMin !== undefined ? Number(state.trip.taxFreeMin) : (curCode === 'JPY' ? 5500 : 0);
+      const fxRate = Number(state.trip.useLiveFxRate && state.trip.liveFxRate ? state.trip.liveFxRate : (state.trip.fxRate || 0));
+      const totalDays = Math.max(1, Number(state.trip.days) || 4);
+      const fmtCur = (v) => {
+        const n = Number(v) || 0;
+        if (isIntCur) return `${curSym}${Math.round(n).toLocaleString('ko-KR')}`;
+        return `${curSym}${n.toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      };
+      const fmtNum = (v) => {
+        const n = Number(v) || 0;
+        if (isIntCur) return Math.round(n).toLocaleString('ko-KR');
+        return n.toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      };
+
+      let cart = loadMartCart();
+
+      function getItemUnitPrice(item, taxMode) {
+        const ex = Number(item.priceTaxEx) || 0;
+        const inc = Number(item.priceTaxIn) || 0;
+        if (taxMode === 'ex') return ex > 0 ? ex : inc;
+        return inc > 0 ? inc : ex;
+      }
+
+      function computeTotals() {
+        const subtotal = cart.items.reduce((sum, it) => {
+          const unit = getItemUnitPrice(it, cart.taxMode);
+          const qty = Math.max(1, Number(it.qty) || 1);
+          return sum + unit * qty;
+        }, 0);
+        const cp = cart.coupon || { type: 'none', value: 0, minSpend: 0, label: '' };
+        const minSpend = Math.max(0, Number(cp.minSpend) || 0);
+        const eligible = cp.type !== 'none' && Number(cp.value) > 0 && subtotal >= minSpend;
+        let discount = 0;
+        if (eligible) {
+          if (cp.type === 'percent') {
+            discount = subtotal * (Math.min(100, Math.max(0, Number(cp.value))) / 100);
+          } else if (cp.type === 'fixed') {
+            discount = Math.min(subtotal, Math.max(0, Number(cp.value)));
+          }
+          discount = isIntCur ? Math.round(discount) : Number(discount.toFixed(2));
+        }
+        const finalTotal = Math.max(0, isIntCur ? Math.round(subtotal - discount) : Number((subtotal - discount).toFixed(2)));
+        const krwVal = (curCode !== 'KRW' && fxRate > 0) ? Math.round(finalTotal * fxRate) : 0;
+        return { subtotal, discount, finalTotal, krwVal, eligible, minSpend };
+      }
+
+      function renderCartBody() {
+        const t = computeTotals();
+        const pct = taxFreeMin > 0 ? Math.min(100, Math.round((t.subtotal / taxFreeMin) * 100)) : 0;
+        const taxRem = taxFreeMin > 0 ? Math.max(0, taxFreeMin - t.subtotal) : 0;
+        const cp = cart.coupon || { type: 'none', value: 0, minSpend: 0, label: '' };
+        const couponRem = (cp.type !== 'none' && t.minSpend > 0 && t.subtotal < t.minSpend) ? (t.minSpend - t.subtotal) : 0;
+
+        const bodyEl = document.getElementById('m-cart-dynamic');
+        if (!bodyEl) return;
+        bodyEl.innerHTML = `
+          <!-- Tax-free Gauge -->
+          ${taxFreeMin > 0 ? `
+          <div class="rounded-2xl border ${taxRem <= 0 ? 'border-[#C8DDD6] bg-[#F2F8F6]' : 'border-[#E8DFD3] bg-[#FAF7F2]'} p-3">
+            <div class="mb-1.5 flex items-center justify-between gap-2">
+              <span class="text-[11px] font-extrabold ${taxRem <= 0 ? 'text-[#2F5E52]' : 'text-[#5C5148]'}">
+                ${taxRem <= 0 ? '면세 기준 달성!' : `면세까지 ${fmtCur(taxRem)} 남음`}
+              </span>
+              <span class="text-[10px] font-bold text-[#7C7065]">${fmtCur(t.subtotal)} / ${fmtCur(taxFreeMin)} (${pct}%)</span>
+            </div>
+            <div class="h-2 w-full overflow-hidden rounded-full bg-[#E8DFD3]">
+              <div class="h-full rounded-full transition-all ${taxRem <= 0 ? 'bg-[#4F7A6E]' : 'bg-[#D97757]'}" style="width:${pct}%"></div>
+            </div>
+            <div class="mt-2 flex items-center justify-between">
+              <span class="text-[10px] text-[#7C7065]">계산 기준</span>
+              <div class="inline-flex overflow-hidden rounded-lg border border-[#E8DFD3] bg-white text-[10px] font-bold">
+                <button type="button" data-tax-mode="ex" class="px-2.5 py-1 ${cart.taxMode === 'ex' ? 'bg-[#2C2621] text-white' : 'text-[#6D6257]'}">세전가(税抜)</button>
+                <button type="button" data-tax-mode="in" class="px-2.5 py-1 ${cart.taxMode === 'in' ? 'bg-[#2C2621] text-white' : 'text-[#6D6257]'}">세후가(税込)</button>
+              </div>
+            </div>
+          </div>` : `
+          <div class="flex items-center justify-between rounded-2xl border border-[#E8DFD3] bg-[#FAF7F2] px-3 py-2">
+            <span class="text-[11px] font-bold text-[#5C5148]">계산 기준</span>
+            <div class="inline-flex overflow-hidden rounded-lg border border-[#E8DFD3] bg-white text-[10px] font-bold">
+              <button type="button" data-tax-mode="ex" class="px-2.5 py-1 ${cart.taxMode === 'ex' ? 'bg-[#2C2621] text-white' : 'text-[#6D6257]'}">세전가(税抜)</button>
+              <button type="button" data-tax-mode="in" class="px-2.5 py-1 ${cart.taxMode === 'in' ? 'bg-[#2C2621] text-white' : 'text-[#6D6257]'}">세후가(税込)</button>
+            </div>
+          </div>`}
+
+          <!-- Item List -->
+          <div class="rounded-2xl border border-[#E8DFD3] bg-white p-3">
+            <div class="mb-2 flex items-center justify-between">
+              <p class="text-[11px] font-extrabold text-[#2C2621]">담긴 상품 (${cart.items.length}종 · ${cart.items.reduce((s, i) => s + (Number(i.qty) || 1), 0)}개)</p>
+              ${cart.items.length > 0 ? `<button type="button" id="m-cart-clear" class="text-[10px] font-bold text-[#B85450] hover:underline">전체 비우기</button>` : ''}
+            </div>
+            ${cart.items.length === 0 ? `
+              <p class="py-4 text-center text-[11px] text-[#8E8275]">위 버튼으로 가격표를 찍거나 아래에서 직접 추가해 보세요.</p>
+            ` : `
+              <div class="divide-y divide-[#F0E8DC] max-h-48 overflow-y-auto">
+                ${cart.items.map((it, idx) => {
+                  const unit = getItemUnitPrice(it, cart.taxMode);
+                  const qty = Math.max(1, Number(it.qty) || 1);
+                  const hasBoth = Number(it.priceTaxEx) > 0 && Number(it.priceTaxIn) > 0;
+                  const usedType = cart.taxMode === 'ex'
+                    ? (Number(it.priceTaxEx) > 0 ? '세전' : '세후')
+                    : (Number(it.priceTaxIn) > 0 ? '세후' : '세전');
+                  return `
+                    <div class="flex items-center justify-between gap-2 py-2">
+                      <div class="min-w-0 flex-1">
+                        <p class="truncate text-xs font-bold text-[#2C2621]">${escapeHtml(it.name || '상품')}</p>
+                        <p class="text-[10px] text-[#7C7065]">
+                          ${usedType} ${fmtCur(unit)}${hasBoth ? ` <span class="opacity-70">(${cart.taxMode === 'ex' ? '세후 ' + fmtCur(it.priceTaxIn) : '세전 ' + fmtCur(it.priceTaxEx)})</span>` : ''}
+                        </p>
+                      </div>
+                      <div class="flex shrink-0 items-center gap-1.5">
+                        <div class="inline-flex items-center rounded-lg border border-[#E8DFD3] bg-[#FAF7F2]">
+                          <button type="button" data-cart-dec="${idx}" class="px-2 py-0.5 text-xs font-bold text-[#5C5148]">-</button>
+                          <span class="min-w-[18px] text-center text-[11px] font-extrabold text-[#2C2621]">${qty}</span>
+                          <button type="button" data-cart-inc="${idx}" class="px-2 py-0.5 text-xs font-bold text-[#5C5148]">+</button>
+                        </div>
+                        <span class="min-w-[54px] text-right text-xs font-extrabold text-[#2C2621]">${fmtCur(unit * qty)}</span>
+                        <button type="button" data-cart-del="${idx}" class="text-[#B85450] hover:opacity-70" title="삭제">✕</button>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            `}
+          </div>
+
+          <!-- Discount Coupon Section -->
+          <div class="rounded-2xl border border-[#E5D7F2] bg-[#F8F3FC] p-3 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <p class="text-[11px] font-extrabold text-[#5B3E8C]">할인쿠폰 적용</p>
+              <div class="inline-flex overflow-hidden rounded-lg border border-[#D9C4EC] bg-white text-[10px] font-bold">
+                <button type="button" data-cp-type="none" class="px-2 py-1 ${cp.type === 'none' ? 'bg-[#6D4EA1] text-white' : 'text-[#5B3E8C]'}">없음</button>
+                <button type="button" data-cp-type="percent" class="px-2 py-1 ${cp.type === 'percent' ? 'bg-[#6D4EA1] text-white' : 'text-[#5B3E8C]'}">% 할인</button>
+                <button type="button" data-cp-type="fixed" class="px-2 py-1 ${cp.type === 'fixed' ? 'bg-[#6D4EA1] text-white' : 'text-[#5B3E8C]'}">정액</button>
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              <button type="button" data-cp-preset="donki5" class="rounded-full border border-[#D9C4EC] bg-white px-2.5 py-1 text-[10px] font-bold text-[#5B3E8C] hover:bg-[#EFE4FA]">돈키호테 5% (${fmtCur(10000)}+)</button>
+              <button type="button" data-cp-preset="donki7" class="rounded-full border border-[#D9C4EC] bg-white px-2.5 py-1 text-[10px] font-bold text-[#5B3E8C] hover:bg-[#EFE4FA]">돈키호테 7% (${fmtCur(30000)}+)</button>
+              <button type="button" data-cp-preset="pct10" class="rounded-full border border-[#D9C4EC] bg-white px-2.5 py-1 text-[10px] font-bold text-[#5B3E8C] hover:bg-[#EFE4FA]">10% 할인</button>
+            </div>
+            ${cp.type !== 'none' ? `
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label class="mb-0.5 block text-[10px] font-bold text-[#5B3E8C]">${cp.type === 'percent' ? '할인율 (%)' : `할인 금액 (${curCode})`}</label>
+                  <input id="m-cp-value" type="number" min="0" step="any" value="${cp.value || ''}" placeholder="${cp.type === 'percent' ? '5' : '500'}" class="w-full rounded-xl border border-[#D9C4EC] bg-white px-2.5 py-1.5 text-xs outline-none" />
+                </div>
+                <div>
+                  <label class="mb-0.5 block text-[10px] font-bold text-[#5B3E8C]">최소 조건 (${curCode}, 선택)</label>
+                  <input id="m-cp-min" type="number" min="0" step="any" value="${cp.minSpend || ''}" placeholder="0 (조건 없음)" class="w-full rounded-xl border border-[#D9C4EC] bg-white px-2.5 py-1.5 text-xs outline-none" />
+                </div>
+              </div>
+              <p class="text-[11px] font-bold ${t.eligible ? 'text-[#2F5E52]' : 'text-[#8C5B3E]'}">
+                ${t.eligible
+                  ? `쿠폰 적용됨: -${fmtCur(t.discount)}${cp.label ? ` (${escapeHtml(cp.label)})` : ''}`
+                  : (couponRem > 0 ? `할인 조건까지 ${fmtCur(couponRem)} 남음` : '할인 금액/비율을 입력해 주세요')}
+              </p>
+            ` : ''}
+          </div>
+
+          <!-- Totals Summary -->
+          <div class="rounded-2xl border border-[#2C2621]/15 bg-[#2C2621] p-3.5 text-white">
+            <div class="flex items-center justify-between text-[11px] text-white/75">
+              <span>할인 전 합계 (${cart.taxMode === 'ex' ? '세전' : '세후'})</span>
+              <span>${fmtCur(t.subtotal)}</span>
+            </div>
+            ${t.discount > 0 ? `
+            <div class="mt-1 flex items-center justify-between text-[11px] font-bold text-[#F7C97E]">
+              <span>쿠폰 할인${cp.label ? ` (${escapeHtml(cp.label)})` : ''}</span>
+              <span>-${fmtCur(t.discount)}</span>
+            </div>` : ''}
+            <div class="mt-2 flex items-baseline justify-between border-t border-white/15 pt-2">
+              <span class="text-xs font-extrabold">최종 결제액</span>
+              <div class="text-right">
+                <p class="text-lg font-extrabold leading-none">${fmtCur(t.finalTotal)}</p>
+                ${t.krwVal > 0 ? `<p class="mt-1 text-[11px] font-semibold text-white/75">≈ ₩${t.krwVal.toLocaleString('ko-KR')}</p>` : ''}
+              </div>
+            </div>
+          </div>
+        `;
+
+        bodyEl.querySelectorAll('[data-tax-mode]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            cart.taxMode = btn.dataset.taxMode === 'in' ? 'in' : 'ex';
+            saveMartCart(cart);
+            renderCartBody();
+          });
+        });
+        bodyEl.querySelector('#m-cart-clear')?.addEventListener('click', () => {
+          cart.items = [];
+          saveMartCart(cart);
+          renderCartBody();
+        });
+        bodyEl.querySelectorAll('[data-cart-inc]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const idx = Number(btn.dataset.cartInc);
+            if (cart.items[idx]) {
+              cart.items[idx].qty = (Number(cart.items[idx].qty) || 1) + 1;
+              saveMartCart(cart);
+              renderCartBody();
+            }
+          });
+        });
+        bodyEl.querySelectorAll('[data-cart-dec]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const idx = Number(btn.dataset.cartDec);
+            if (cart.items[idx]) {
+              const nextQ = (Number(cart.items[idx].qty) || 1) - 1;
+              if (nextQ <= 0) cart.items.splice(idx, 1);
+              else cart.items[idx].qty = nextQ;
+              saveMartCart(cart);
+              renderCartBody();
+            }
+          });
+        });
+        bodyEl.querySelectorAll('[data-cart-del]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const idx = Number(btn.dataset.cartDel);
+            cart.items.splice(idx, 1);
+            saveMartCart(cart);
+            renderCartBody();
+          });
+        });
+        bodyEl.querySelectorAll('[data-cp-type]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const tp = btn.dataset.cpType;
+            cart.coupon.type = tp;
+            if (tp === 'none') {
+              cart.coupon.value = 0;
+              cart.coupon.minSpend = 0;
+              cart.coupon.label = '';
+            }
+            saveMartCart(cart);
+            renderCartBody();
+          });
+        });
+        bodyEl.querySelectorAll('[data-cp-preset]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const p = btn.dataset.cpPreset;
+            if (p === 'donki5') {
+              cart.coupon = { type: 'percent', value: 5, minSpend: 10000, label: '돈키호테 5%' };
+            } else if (p === 'donki7') {
+              cart.coupon = { type: 'percent', value: 7, minSpend: 30000, label: '돈키호테 7%' };
+            } else if (p === 'pct10') {
+              cart.coupon = { type: 'percent', value: 10, minSpend: 0, label: '10% 할인' };
+            }
+            saveMartCart(cart);
+            renderCartBody();
+          });
+        });
+        const cpValInp = bodyEl.querySelector('#m-cp-value');
+        const cpMinInp = bodyEl.querySelector('#m-cp-min');
+        cpValInp?.addEventListener('input', () => {
+          cart.coupon.value = Number(cpValInp.value) || 0;
+          cart.coupon.label = cart.coupon.type === 'percent' ? `${cart.coupon.value}% 할인` : `${fmtCur(cart.coupon.value)} 할인`;
+          saveMartCart(cart);
+          renderCartBody();
+        });
+        cpMinInp?.addEventListener('input', () => {
+          cart.coupon.minSpend = Number(cpMinInp.value) || 0;
+          saveMartCart(cart);
+          renderCartBody();
+        });
+      }
+
+      openModal(`
+        <div class="mb-3 flex items-center justify-between">
+          <h3 class="text-base font-extrabold text-[#2C2621]">마트 장바구니 계산기</h3>
+          <button type="button" id="m-close" class="text-[#7C7065]"><i data-lucide="x" class="h-5 w-5"></i></button>
+        </div>
+        ${!hasKey ? `
+          <div class="mb-3 rounded-2xl border border-[#E8CFC4] bg-[#FBECE6] px-3 py-2 text-[11px] font-semibold text-[#B85450]">
+            가격표 사진 스캔을 쓰려면 <b>설정</b>에서 <b>Gemini API 키</b>를 입력해 주세요. (수동 입력과 계산기는 키 없이도 돼요.)
+            <button type="button" id="m-cart-go-settings" class="mt-1 block rounded-lg bg-white px-2 py-0.5 text-[10px] font-bold text-[#C25C3B] shadow-sm">설정 열기</button>
+          </div>
+        ` : ''}
+        <div class="space-y-3">
+          <div class="grid grid-cols-2 gap-2">
+            <label class="flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl bg-[#6D4EA1] py-2.5 text-xs font-extrabold text-white shadow-sm hover:opacity-90">
+              <i data-lucide="camera" class="h-4 w-4"></i>가격표 찍기
+              <input id="m-cart-cam" type="file" accept="image/*" capture="environment" class="hidden" />
+            </label>
+            <label class="flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-[#D9C4EC] bg-[#F8F3FC] py-2.5 text-xs font-extrabold text-[#5B3E8C] hover:bg-[#EFE4FA]">
+              <i data-lucide="image" class="h-4 w-4"></i>앨범에서 고르기
+              <input id="m-cart-file" type="file" accept="image/*" class="hidden" />
+            </label>
+          </div>
+          <div id="m-cart-scan-status" class="hidden rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-3 py-2 text-[11px] font-semibold text-[#5C5148] break-all"></div>
+
+          <div id="m-cart-dynamic" class="space-y-3"></div>
+
+          <!-- Manual Add -->
+          <details class="rounded-2xl border border-[#E8DFD3] bg-[#FAF7F2] px-3 py-2">
+            <summary class="cursor-pointer text-[11px] font-extrabold text-[#5C5148]">+ 상품 직접 추가</summary>
+            <form id="m-cart-manual-form" class="mt-2 space-y-2 text-xs">
+              <input name="name" required placeholder="상품명 (예: 휴족시간, 녹차 킷캣)" class="w-full rounded-xl border border-[#E8DFD3] bg-white px-2.5 py-1.5 text-xs outline-none" />
+              <div class="grid grid-cols-3 gap-1.5">
+                <input name="priceEx" type="number" min="0" step="any" placeholder="세전가" class="w-full rounded-xl border border-[#E8DFD3] bg-white px-2 py-1.5 text-xs outline-none" />
+                <input name="priceIn" type="number" min="0" step="any" placeholder="세후가" class="w-full rounded-xl border border-[#E8DFD3] bg-white px-2 py-1.5 text-xs outline-none" />
+                <input name="qty" type="number" min="1" value="1" placeholder="수량" class="w-full rounded-xl border border-[#E8DFD3] bg-white px-2 py-1.5 text-xs outline-none" />
+              </div>
+              <button type="submit" class="w-full rounded-xl bg-[#2C2621] py-2 text-[11px] font-bold text-white">장바구니에 담기</button>
+            </form>
+          </details>
+
+          <!-- Register as Expense -->
+          <div class="rounded-2xl border border-[#DAE9E4] bg-[#F2F8F6] p-3 space-y-2">
+            <p class="text-[11px] font-extrabold text-[#2F5E52]">가계부에 총액 지출로 등록</p>
+            <div class="grid grid-cols-3 gap-1.5">
+              <input id="m-cart-store" value="${escapeHtml(cart.storeName || '')}" placeholder="가게명 (돈키호테)" class="col-span-1 rounded-xl border border-[#C8DDD6] bg-white px-2 py-1.5 text-[11px] outline-none" />
+              <select id="m-cart-day" class="rounded-xl border border-[#C8DDD6] bg-white px-1.5 py-1.5 text-[11px] outline-none">
+                ${Array.from({ length: totalDays }, (_, i) => `<option value="${i + 1}" ${ui.selectedDay === i + 1 ? 'selected' : ''}>DAY${i + 1}</option>`).join('')}
+                <option value="-1">사전 지출</option>
+              </select>
+              <select id="m-cart-method" class="rounded-xl border border-[#C8DDD6] bg-white px-1.5 py-1.5 text-[11px] outline-none">
+                ${PAYMENT_METHODS.map(m => `<option value="${m}">${m}</option>`).join('')}
+              </select>
+            </div>
+            <label class="flex cursor-pointer items-center gap-1.5 text-[10px] font-semibold text-[#3C6A5E]">
+              <input id="m-cart-clear-after" type="checkbox" checked class="h-3.5 w-3.5 accent-[#4F7A6E]" />
+              <span>등록 후 장바구니 비우기</span>
+            </label>
+            <button type="button" id="m-cart-register" class="w-full rounded-xl bg-[#4F7A6E] py-2.5 text-xs font-extrabold text-white shadow-sm hover:opacity-90">총액 지출로 한 번에 등록</button>
+          </div>
+        </div>
+      `);
+
+      document.getElementById('m-close').addEventListener('click', closeModal);
+      document.getElementById('m-cart-go-settings')?.addEventListener('click', openSettingsModal);
+      renderCartBody();
+
+      const scanStatus = document.getElementById('m-cart-scan-status');
+      async function handleTagScan(ev) {
+        const file = ev.target.files && ev.target.files[0];
+        if (!file) return;
+        if (!getGeminiApiKey()) {
+          showToast('설정에서 Gemini API 키를 먼저 입력해 주세요');
+          ev.target.value = '';
+          return;
+        }
+        scanStatus.className = 'rounded-xl border border-[#D9C4EC] bg-[#F8F3FC] px-3 py-2 text-[11px] font-semibold text-[#5B3E8C]';
+        scanStatus.textContent = '가격표를 읽고 있어요…';
+        try {
+          const dataUrl = await compressImageFile(file, 1400, 0.85);
+          const prompt = `첨부된 마트/드럭스토어 진열대 가격표(택) 사진에서 상품명과 가격을 읽어 JSON으로만 응답해줘.
+통화 참고: ${curCode}
+일본어 표기 참고: 税抜(세전/본체가), 税込(세후/포함가). 한쪽 가격만 보이면 나머지 필드는 0으로 둬.
+
+반환 JSON 형식(필드명 정확히 유지):
+{
+  "name": "상품명 (한국어로 간결하게, 괄호 없이)",
+  "priceTaxEx": 0,
+  "priceTaxIn": 0
+}`;
+          const parsed = await callGeminiVision(prompt, dataUrl, true);
+          const ex = Number(String(parsed.priceTaxEx ?? '0').replace(/[^0-9.]/g, '')) || 0;
+          const inc = Number(String(parsed.priceTaxIn ?? '0').replace(/[^0-9.]/g, '')) || 0;
+          if (ex <= 0 && inc <= 0) {
+            throw new Error('가격표에서 금액을 찾지 못했어요. 다시 선명하게 찍어주세요.');
+          }
+          const name = String(parsed.name || '스캔 상품').trim();
+          cart.items.unshift({ id: uid('ci'), name, priceTaxEx: ex, priceTaxIn: inc, qty: 1 });
+          saveMartCart(cart);
+          renderCartBody();
+          scanStatus.className = 'rounded-xl border border-[#C8DDD6] bg-[#F2F8F6] px-3 py-2 text-[11px] font-bold text-[#2F5E52]';
+          scanStatus.textContent = `추가됨: ${name} (${ex > 0 ? '세전 ' + fmtCur(ex) : ''}${ex > 0 && inc > 0 ? ' · ' : ''}${inc > 0 ? '세후 ' + fmtCur(inc) : ''})`;
+        } catch (err) {
+          const msg = err && err.message ? err.message : '알 수 없는 오류';
+          scanStatus.className = 'rounded-xl border border-[#E8CFC4] bg-[#FBECE6] px-3 py-2 text-[11px] font-semibold text-[#B85450] break-all';
+          scanStatus.textContent = `가격표 인식 실패: ${msg}`;
+        }
+        ev.target.value = '';
+      }
+      document.getElementById('m-cart-cam')?.addEventListener('change', handleTagScan);
+      document.getElementById('m-cart-file')?.addEventListener('change', handleTagScan);
+
+      document.getElementById('m-cart-manual-form')?.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const fd = new FormData(ev.target);
+        const name = String(fd.get('name') || '').trim();
+        const ex = Number(fd.get('priceEx')) || 0;
+        const inc = Number(fd.get('priceIn')) || 0;
+        const qty = Math.max(1, Number(fd.get('qty')) || 1);
+        if (!name || (ex <= 0 && inc <= 0)) {
+          showToast('상품명과 세전/세후 가격 중 하나 이상 입력해 주세요');
+          return;
+        }
+        cart.items.unshift({ id: uid('ci'), name, priceTaxEx: ex, priceTaxIn: inc, qty });
+        saveMartCart(cart);
+        ev.target.reset();
+        ev.target.querySelector('input[name="qty"]').value = '1';
+        renderCartBody();
+        showToast(`${name} 추가됨`);
+      });
+
+      document.getElementById('m-cart-store')?.addEventListener('input', (ev) => {
+        cart.storeName = ev.target.value || '';
+        saveMartCart(cart);
+      });
+
+      document.getElementById('m-cart-register')?.addEventListener('click', () => {
+        if (!cart.items.length) {
+          showToast('장바구니에 담긴 상품이 없어요');
+          return;
+        }
+        const t = computeTotals();
+        if (t.finalTotal <= 0) {
+          showToast('등록할 금액이 0원이에요');
+          return;
+        }
+        const store = (document.getElementById('m-cart-store').value || '').trim();
+        const day = Number(document.getElementById('m-cart-day').value);
+        const method = document.getElementById('m-cart-method').value || PAYMENT_METHODS[0];
+        const cp = cart.coupon;
+        const summaryItems = cart.items.map(it => `${it.name}×${Number(it.qty) || 1}`).join(', ');
+        const couponNote = t.discount > 0 ? `쿠폰 할인 -${fmtCur(t.discount)}${cp.label ? `(${cp.label})` : ''} · ` : '';
+        const taxNote = cart.taxMode === 'ex' ? '세전 기준' : '세후 기준';
+        const memo = `${couponNote}${taxNote} · ${summaryItems}`.slice(0, 200);
+        state.expenses.push({
+          id: uid('e'),
+          title: store || '마트 쇼핑',
+          currency: curCode,
+          amount: t.finalTotal,
+          method,
+          category: '쇼핑',
+          day: isNaN(day) ? ui.selectedDay : day,
+          memo,
+          placeId: '',
+          photoId: '',
+          photo: ''
+        });
+        state.trip.lastExpCurrency = curCode;
+        state.trip.lastExpCategory = '쇼핑';
+        state.trip.lastExpDay = isNaN(day) ? ui.selectedDay : day;
+        saveState();
+        if (document.getElementById('m-cart-clear-after')?.checked) {
+          cart = getDefaultMartCart();
+          saveMartCart(cart);
+        }
+        closeModal();
+        renderAll();
+        showToast(`${store || '마트 쇼핑'} ${fmtCur(t.finalTotal)} 지출로 등록했어요!`);
+      });
+    }
+
     function openPhraseTranslatorModal() {
       const history = getPhraseHistory();
       const langs = ['일본어', '영어', '중국어(간체)', '중국어(번체)', '태국어', '베트남어'];
@@ -2069,7 +2552,7 @@ ${text}`;
             <span class="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#F1EAF8] text-[#6D4EA1]"><i data-lucide="shopping-basket" class="h-5 w-5"></i></span>
             <div>
               <p class="text-sm font-extrabold text-[#2C2621]">마트 장바구니</p>
-              <p class="mt-0.5 text-[11px] text-[#7C7065]">다음 단계(v32) 예정</p>
+              <p class="mt-0.5 text-[11px] text-[#7C7065]">가격표·면세·할인쿠폰</p>
             </div>
           </button>
           <button type="button" id="more-go-settings" class="card flex flex-col items-start gap-2.5 p-4 text-left transition hover:border-[#2C2621]/40">
@@ -2085,7 +2568,7 @@ ${text}`;
       el.querySelector('#more-go-voucher')?.addEventListener('click', openVoucherDrawerModal);
       el.querySelector('#more-go-phrase')?.addEventListener('click', openPhraseTranslatorModal);
       el.querySelector('#more-go-menu')?.addEventListener('click', openMenuAnalyzerModal);
-      el.querySelector('#more-go-cart')?.addEventListener('click', () => showToast('마트 장바구니 계산기는 다음 단계(v32)에서 열립니다'));
+      el.querySelector('#more-go-cart')?.addEventListener('click', openMartCartModal);
       el.querySelector('#more-go-settings')?.addEventListener('click', openSettingsModal);
     }
 
@@ -4290,7 +4773,7 @@ ${text}`;
       const t = state.trip;
       openModal(`
         <div class="mb-4 flex items-center justify-between">
-          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v31</span></h3>
+          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v32</span></h3>
           <button type="button" id="m-close" class="text-[#7C7065]"><i data-lucide="x" class="h-5 w-5"></i></button>
         </div>
         <form id="m-set-form" class="space-y-3 text-xs">
@@ -4340,7 +4823,7 @@ ${text}`;
             <div>
               <label class="mb-1 block text-[11px] font-bold text-[#5C5148]">Gemini API 키</label>
               <input name="geminiKey" type="password" value="${escapeHtml(getGeminiApiKey())}" placeholder="AQ..." autocomplete="off" class="w-full rounded-xl border border-[#E8DFD3] bg-white px-3 py-2 text-xs outline-none" />
-              <p class="mt-1 text-[10px] text-[#7C7065]">Google AI Studio의 AQ. 시작 키 전체를 붙여넣어 주세요. (v31: 번역 · 영수증 · 메뉴판 AI 연동)</p>
+              <p class="mt-1 text-[10px] text-[#7C7065]">Google AI Studio의 AQ. 시작 키 전체를 붙여넣어 주세요. (v32: 번역 · 영수증 · 메뉴판 · 마트장바구니 완성)</p>
             </div>
             <div>
               <label class="mb-1 block text-[11px] font-bold text-[#5C5148]">내 식성 / 알레르기 조건 (메뉴판 분석용)</label>

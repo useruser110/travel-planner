@@ -1,4 +1,4 @@
-const CACHE_NAME = 'travel-planner-v31';
+const CACHE_NAME = 'travel-planner-v32';
 const ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (event) => {
