@@ -1436,7 +1436,7 @@
     async function callGeminiText(promptText) {
       const apiKey = getGeminiApiKey();
       if (!apiKey) throw new Error('NO_API_KEY');
-      const models = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];
+      const models = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
       let lastErr = null;
       for (const model of models) {
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
@@ -1473,10 +1473,16 @@
           }
           const meta = [statusLabel, reason].filter(Boolean).join(' / ');
           lastErr = new Error(`[${model}] HTTP ${res.status}${meta ? ' (' + meta + ')' : ''}${detail ? ' · ' + detail : ''}`);
-          if (res.status === 404 || (res.status === 400 && /model|deprecat|not found|unsupported/i.test(detail))) {
-            continue;
-          }
-          if (res.status === 401 && /ACCESS_TOKEN_TYPE_UNSUPPORTED/i.test(reason + ' ' + detail)) {
+          if (
+            res.status === 429 ||
+            res.status === 500 ||
+            res.status === 502 ||
+            res.status === 503 ||
+            res.status === 504 ||
+            res.status === 404 ||
+            (res.status === 400 && /model|deprecat|not found|unsupported/i.test(detail)) ||
+            (res.status === 401 && /ACCESS_TOKEN_TYPE_UNSUPPORTED/i.test(reason + ' ' + detail))
+          ) {
             continue;
           }
           throw lastErr;
@@ -3887,7 +3893,7 @@ ${text}`;
       const t = state.trip;
       openModal(`
         <div class="mb-4 flex items-center justify-between">
-          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v29</span></h3>
+          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v30</span></h3>
           <button type="button" id="m-close" class="text-[#7C7065]"><i data-lucide="x" class="h-5 w-5"></i></button>
         </div>
         <form id="m-set-form" class="space-y-3 text-xs">
@@ -3937,7 +3943,7 @@ ${text}`;
             <div>
               <label class="mb-1 block text-[11px] font-bold text-[#5C5148]">Gemini API 키</label>
               <input name="geminiKey" type="password" value="${escapeHtml(getGeminiApiKey())}" placeholder="AQ..." autocomplete="off" class="w-full rounded-xl border border-[#E8DFD3] bg-white px-3 py-2 text-xs outline-none" />
-              <p class="mt-1 text-[10px] text-[#7C7065]">Google AI Studio의 AQ. 시작 키 전체를 붙여넣어 주세요. (v29: gemini-3.8-flash 연동)</p>
+              <p class="mt-1 text-[10px] text-[#7C7065]">Google AI Studio의 AQ. 시작 키 전체를 붙여넣어 주세요. (v30: 3.5-flash-lite · 3.8-flash 자동 전환)</p>
             </div>
             <div>
               <label class="mb-1 block text-[11px] font-bold text-[#5C5148]">내 식성 / 알레르기 조건 (메뉴판 분석용)</label>
