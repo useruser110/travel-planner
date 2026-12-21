@@ -841,9 +841,63 @@
       return `${state.trip.currencySymbol || ''}${amt.toLocaleString('ko-KR')}`;
     }
 
+    function getPlaceDays(p) {
+      if (Array.isArray(p.days)) {
+        return [...new Set(p.days.map(Number).filter(d => d > 0))].sort((a, b) => a - b);
+      }
+      return (Number(p.day) > 0) ? [Number(p.day)] : [];
+    }
+
+    function getPlaceDaySlot(p, dayNum) {
+      if (p.daySlots && p.daySlots[dayNum]) {
+        return p.daySlots[dayNum];
+      }
+      return {
+        time: p.time || '',
+        done: Boolean(p.done),
+        transportToNext: p.transportToNext || '도보',
+        noteToNext: p.noteToNext || ''
+      };
+    }
+
+    function setPlaceDaySlot(p, dayNum, patch) {
+      if (!p.daySlots) p.daySlots = {};
+      if (!p.daySlots[dayNum]) {
+        p.daySlots[dayNum] = { ...getPlaceDaySlot(p, dayNum) };
+      }
+      Object.assign(p.daySlots[dayNum], patch);
+    }
+
+    function togglePlaceDay(p, dayNum) {
+      const current = getPlaceDays(p);
+      const exists = current.includes(dayNum);
+      const next = exists ? current.filter(d => d !== dayNum) : [...current, dayNum].sort((a, b) => a - b);
+      p.days = next;
+      p.day = next[0] || 0;
+      if (!exists) {
+        if (!p.daySlots) p.daySlots = {};
+        if (!p.daySlots[dayNum]) {
+          p.daySlots[dayNum] = { time: p.time || '', done: false, transportToNext: '도보', noteToNext: '' };
+        }
+      }
+      return !exists;
+    }
+
     function getDayPlaces(dayNum) {
       return state.places
-        .filter(p => p.day === dayNum && !p.hidden)
+        .filter(p => !p.hidden && getPlaceDays(p).includes(dayNum))
+        .map(p => {
+          const slot = getPlaceDaySlot(p, dayNum);
+          return {
+            ...p,
+            _raw: p,
+            _day: dayNum,
+            time: slot.time || '',
+            done: Boolean(slot.done),
+            transportToNext: slot.transportToNext || '도보',
+            noteToNext: slot.noteToNext || ''
+          };
+        })
         .sort((a, b) => (a.time || '99:99').localeCompare(b.time || '99:99'));
     }
 
@@ -1068,7 +1122,7 @@
         if (ui.placeCategory !== '전체' && p.category !== ui.placeCategory) return false;
         if (ui.placeArea !== '전체' && p.area !== ui.placeArea) return false;
         if (ui.onlyNear && !(Number(p.walkMin) > 0 && Number(p.walkMin) <= 10)) return false;
-        if (ui.onlyUnassigned && p.day > 0) return false;
+        if (ui.onlyUnassigned && getPlaceDays(p).length > 0) return false;
         if (ui.placeSearch.trim()) {
           const q = ui.placeSearch.trim().toLowerCase();
           const hay = `${p.name} ${p.category} ${p.area} ${p.memo} ${p.nearby}`.toLowerCase();
@@ -1090,10 +1144,11 @@
             const st = CAT_STYLE[p.category] || { bg: 'bg-[#F4EFE7]', text: 'text-[#5C5148]' };
             const isNear = Number(p.walkMin) > 0 && Number(p.walkMin) <= 10;
             const mapHref = p.mapUrl || mapsSearchUrl(p.name, state.trip.destination);
+            const assignedDays = getPlaceDays(p);
             const dayBtns = Array.from({ length: totalDays }, (_, i) => {
               const d = i + 1;
-              const active = p.day === d;
-              return `<button type="button" data-assign-place="${p.id}" data-assign-day="${active ? 0 : d}" class="rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${active ? 'bg-[#D97757] text-white' : 'bg-[#F4EFE7] text-[#6D6257] hover:bg-[#EAE1D5]'}">DAY${d}</button>`;
+              const active = assignedDays.includes(d);
+              return `<button type="button" data-assign-place="${p.id}" data-assign-day="${d}" class="rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${active ? 'bg-[#D97757] text-white' : 'bg-[#F4EFE7] text-[#6D6257] hover:bg-[#EAE1D5]'}">DAY${d}</button>`;
             }).join('');
 
             return `
@@ -1192,11 +1247,11 @@
         btn.addEventListener('click', () => {
           const p = state.places.find(x => x.id === btn.dataset.assignPlace);
           if (!p) return;
-          const nextDay = Number(btn.dataset.assignDay);
-          p.day = nextDay;
+          const d = Number(btn.dataset.assignDay);
+          const added = togglePlaceDay(p, d);
           saveState();
           renderAll();
-          showToast(nextDay > 0 ? `DAY${nextDay} 일정에 배정했어요` : '일정 배정을 해제했어요');
+          showToast(added ? `DAY${d} 일정에 추가했어요` : `DAY${d} 일정에서 뺐어요`);
         });
       });
       hydratePlacePhotos(el);
@@ -1249,7 +1304,7 @@
 
       const dayTabsHtml = Array.from({ length: totalDays }, (_, i) => {
         const d = i + 1;
-        const cnt = state.places.filter(p => p.day === d && !p.hidden).length;
+        const cnt = state.places.filter(p => !p.hidden && getPlaceDays(p).includes(d)).length;
         const active = d === ui.selectedDay;
         return `<button type="button" data-sch-day="${d}" class="shrink-0 rounded-2xl px-3.5 py-2 text-xs font-bold transition ${active ? 'bg-[#D97757] text-white shadow-sm' : 'border border-[#E8DFD3] bg-white text-[#6D6257] hover:bg-[#F4EFE7]'}">DAY${d} <span class="ml-0.5 opacity-80">${cnt}곳</span></button>`;
       }).join('');
@@ -1344,7 +1399,7 @@
         chk.addEventListener('change', (e) => {
           const p = state.places.find(x => x.id === e.target.dataset.schDone);
           if (!p) return;
-          p.done = e.target.checked;
+          setPlaceDaySlot(p, ui.selectedDay, { done: e.target.checked });
           saveState();
           renderAll();
         });
@@ -1353,7 +1408,7 @@
         inp.addEventListener('change', (e) => {
           const p = state.places.find(x => x.id === e.target.dataset.schTime);
           if (!p) return;
-          p.time = e.target.value;
+          setPlaceDaySlot(p, ui.selectedDay, { time: e.target.value });
           saveState();
           renderAll();
         });
@@ -1362,7 +1417,7 @@
         sel.addEventListener('change', (e) => {
           const p = state.places.find(x => x.id === e.target.dataset.schTr);
           if (!p) return;
-          p.transportToNext = e.target.value;
+          setPlaceDaySlot(p, ui.selectedDay, { transportToNext: e.target.value });
           saveState();
           renderHome();
         });
@@ -1371,7 +1426,7 @@
         inp.addEventListener('change', (e) => {
           const p = state.places.find(x => x.id === e.target.dataset.schNote);
           if (!p) return;
-          p.noteToNext = e.target.value;
+          setPlaceDaySlot(p, ui.selectedDay, { noteToNext: e.target.value });
           saveState();
           renderHome();
         });
@@ -1379,17 +1434,19 @@
       el.querySelectorAll('[data-sch-edit]').forEach(btn => {
         btn.addEventListener('click', () => {
           const p = state.places.find(x => x.id === btn.dataset.schEdit);
-          if (p) openPlaceModal(p);
+          if (p) openPlaceModal(p, ui.selectedDay);
         });
       });
       el.querySelectorAll('[data-sch-remove]').forEach(btn => {
         btn.addEventListener('click', () => {
           const p = state.places.find(x => x.id === btn.dataset.schRemove);
           if (!p) return;
-          p.day = 0;
+          const next = getPlaceDays(p).filter(d => d !== ui.selectedDay);
+          p.days = next;
+          p.day = next[0] || 0;
           saveState();
           renderAll();
-          showToast('일정에서 제외했어요 (장소 탭에 보관됨)');
+          showToast(`DAY${ui.selectedDay} 일정에서 제외했어요`);
         });
       });
     }
@@ -1948,7 +2005,12 @@
       const totalDays = Math.max(1, Number(state.trip.days) || 4);
       const isEdit = Boolean(existing);
       const p = existing || { name: '', category: '식당', area: '', walkMin: 0, mapUrl: '', memo: '', nearby: '', day: defaultDay, time: '' };
-      const dayOptions = `<option value="0" ${p.day === 0 ? 'selected' : ''}>일정 미배정</option>` + Array.from({ length: totalDays }, (_, i) => `<option value="${i + 1}" ${p.day === i + 1 ? 'selected' : ''}>DAY${i + 1}</option>`).join('');
+      const initDays = existing ? getPlaceDays(existing) : (defaultDay > 0 ? [defaultDay] : []);
+      const dayCheckboxes = Array.from({ length: totalDays }, (_, i) => {
+        const d = i + 1;
+        const checked = initDays.includes(d) ? 'checked' : '';
+        return `<label class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#E8DFD3] bg-[#FAF7F2] px-2.5 py-1.5 text-[11px] font-bold text-[#5C5148] has-[:checked]:border-[#D97757] has-[:checked]:bg-[#FBECE6] has-[:checked]:text-[#C25C3B]"><input type="checkbox" name="days" value="${d}" ${checked} class="sr-only" />DAY${d}</label>`;
+      }).join('');
 
       openModal(`
         <div class="mb-4 flex items-center justify-between">
@@ -1972,13 +2034,13 @@
               <input name="area" value="${escapeHtml(p.area)}" placeholder="예: 스스키노" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-3 py-2 text-sm outline-none" />
             </div>
           </div>
-          <div class="grid grid-cols-3 gap-2.5">
+          <div>
+            <label class="mb-1 block font-bold text-[#5C5148]">일정 배정 (여러 날짜 중복 선택 가능)</label>
+            <div class="flex flex-wrap gap-1.5">${dayCheckboxes}</div>
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
             <div>
-              <label class="mb-1 block font-bold text-[#5C5148]">일정 배정</label>
-              <select name="day" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-2 py-2 text-sm outline-none">${dayOptions}</select>
-            </div>
-            <div>
-              <label class="mb-1 block font-bold text-[#5C5148]">방문 시간</label>
+              <label class="mb-1 block font-bold text-[#5C5148]">기본 방문 시간</label>
               <input name="time" type="time" value="${escapeHtml(p.time || '')}" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-2 py-2 text-sm outline-none" />
             </div>
             <div>
@@ -2070,11 +2132,13 @@
             showToast('내부 저장소에 사진을 저장하지 못했어요');
           }
         }
+        const selectedDays = [...e.target.querySelectorAll('input[name="days"]:checked')].map(el => Number(el.value)).sort((a, b) => a - b);
         const data = {
           name: fd.get('name').trim(),
           category: fd.get('category'),
           area: fd.get('area').trim(),
-          day: Number(fd.get('day')) || 0,
+          days: selectedDays,
+          day: selectedDays[0] || 0,
           time: fd.get('time') || '',
           walkMin: Math.max(0, Number(fd.get('walkMin')) || 0),
           mapUrl: fd.get('mapUrl').trim(),
