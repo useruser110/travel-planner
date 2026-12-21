@@ -1395,12 +1395,16 @@
     const PHRASE_HISTORY_STORAGE = 'travel_planner_phrase_history_v1';
     const VOUCHERS_STORAGE = 'travel_planner_vouchers_v1';
 
+    function sanitizeGeminiKey(raw) {
+      return String(raw || '').trim().replace(/^['"]+|['"]+$/g, '').replace(/\s+/g, '');
+    }
     function getGeminiApiKey() {
-      try { return localStorage.getItem(GEMINI_KEY_STORAGE) || ''; } catch (_) { return ''; }
+      try { return sanitizeGeminiKey(localStorage.getItem(GEMINI_KEY_STORAGE) || ''); } catch (_) { return ''; }
     }
     function setGeminiApiKey(val) {
       try {
-        if (val) localStorage.setItem(GEMINI_KEY_STORAGE, val.trim());
+        const cleaned = sanitizeGeminiKey(val);
+        if (cleaned) localStorage.setItem(GEMINI_KEY_STORAGE, cleaned);
         else localStorage.removeItem(GEMINI_KEY_STORAGE);
       } catch (_) {}
     }
@@ -1432,22 +1436,62 @@
     async function callGeminiText(promptText) {
       const apiKey = getGeminiApiKey();
       if (!apiKey) throw new Error('NO_API_KEY');
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: [{ parts: [{ text: promptText }] }] })
-      });
-      if (!res.ok) {
-        const errTxt = await res.text().catch(() => '');
-        throw new Error(`API 오류 (${res.status}) ${errTxt.slice(0, 80)}`);
+      const models = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];
+      let lastErr = null;
+      for (const model of models) {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+        let res;
+        try {
+          res = await fetch(url, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': apiKey
+            },
+            body: JSON.stringify({ contents: [{ parts: [{ text: promptText }] }] })
+          });
+        } catch (netErr) {
+          lastErr = new Error(`네트워크 오류 (${model}): ${netErr && netErr.message ? netErr.message : '연결 실패'}`);
+          break;
+        }
+        if (!res.ok) {
+          let detail = '';
+          let statusLabel = '';
+          let reason = '';
+          const rawTxt = await res.text().catch(() => '');
+          try {
+            const errJson = JSON.parse(rawTxt);
+            const e = errJson && errJson.error ? errJson.error : {};
+            statusLabel = e.status || '';
+            detail = e.message || '';
+            if (Array.isArray(e.details)) {
+              const found = e.details.find(d => d && d.reason);
+              if (found) reason = found.reason;
+            }
+          } catch (_) {
+            detail = rawTxt.slice(0, 140);
+          }
+          const meta = [statusLabel, reason].filter(Boolean).join(' / ');
+          lastErr = new Error(`[${model}] HTTP ${res.status}${meta ? ' (' + meta + ')' : ''}${detail ? ' · ' + detail : ''}`);
+          if (res.status === 404 || (res.status === 400 && /model|deprecat|not found|unsupported/i.test(detail))) {
+            continue;
+          }
+          if (res.status === 401 && /ACCESS_TOKEN_TYPE_UNSUPPORTED/i.test(reason + ' ' + detail)) {
+            continue;
+          }
+          throw lastErr;
+        }
+        const data = await res.json();
+        const text = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts
+          ? data.candidates[0].content.parts.map(p => p.text || '').join('').trim()
+          : '';
+        if (!text) {
+          lastErr = new Error(`[${model}] 번역 결과를 받지 못했어요`);
+          continue;
+        }
+        return text;
       }
-      const data = await res.json();
-      const text = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts
-        ? data.candidates[0].content.parts.map(p => p.text || '').join('').trim()
-        : '';
-      if (!text) throw new Error('번역 결과를 받지 못했어요');
-      return text;
+      throw lastErr || new Error('API 요청에 실패했어요');
     }
 
     function openFullscreenPhrase(translated, original = '', langLabel = '') {
@@ -1499,6 +1543,7 @@
             <label class="mb-1 block font-bold text-[#5C5148]">전달할 말 (한국어)</label>
             <textarea id="m-phrase-input" rows="3" placeholder="예: 얼음 빼고 주세요 / 체크인 전에 짐 맡길 수 있나요?" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-3 py-2.5 text-sm outline-none focus:border-[#D97757]"></textarea>
           </div>
+          <div id="m-phrase-error" class="hidden rounded-xl border border-[#E8CFC4] bg-[#FBECE6] px-3 py-2 text-[11px] font-semibold leading-relaxed text-[#B85450] break-all"></div>
           <button type="submit" id="m-phrase-submit" class="w-full rounded-2xl bg-[#D97757] py-3 text-sm font-extrabold text-white shadow-sm hover:opacity-90">번역해서 큰 글씨로 띄우기</button>
         </form>
         ${history.length > 0 ? `
@@ -1534,6 +1579,8 @@
         state.trip.phraseLang = lang;
         saveState();
         const btn = document.getElementById('m-phrase-submit');
+        const errBox = document.getElementById('m-phrase-error');
+        if (errBox) { errBox.classList.add('hidden'); errBox.textContent = ''; }
         btn.disabled = true;
         btn.textContent = '번역 중…';
         try {
@@ -1545,10 +1592,22 @@ ${text}`;
           savePhraseHistory(nextHist);
           openFullscreenPhrase(translated, text, lang);
         } catch (err) {
-          if (err && err.message === 'NO_API_KEY') {
+          const msg = err && err.message ? err.message : '알 수 없는 오류';
+          if (msg === 'NO_API_KEY') {
+            if (errBox) {
+              errBox.textContent = '설정에서 Gemini API 키를 먼저 입력해 주세요.';
+              errBox.classList.remove('hidden');
+            }
             showToast('설정에서 Gemini API 키를 먼저 입력해 주세요');
           } else {
-            showToast('번역 실패: API 키 또는 네트워크를 확인해 주세요');
+            const hint = /ACCESS_TOKEN_TYPE_UNSUPPORTED|401/.test(msg)
+              ? '\n· AQ.로 시작하는 키 전체가 잘리지 않고 복사됐는지 확인해 주세요.\n· Google Cloud에서 API 제한을 걸었다면 "Generative Language API"가 허용돼 있는지 확인해 주세요.'
+              : '';
+            if (errBox) {
+              errBox.textContent = `번역 실패: ${msg}${hint}`;
+              errBox.classList.remove('hidden');
+            }
+            showToast(`번역 실패: ${msg.slice(0, 60)}`);
           }
         } finally {
           btn.disabled = false;
@@ -3828,7 +3887,7 @@ ${text}`;
       const t = state.trip;
       openModal(`
         <div class="mb-4 flex items-center justify-between">
-          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v28</span></h3>
+          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v29</span></h3>
           <button type="button" id="m-close" class="text-[#7C7065]"><i data-lucide="x" class="h-5 w-5"></i></button>
         </div>
         <form id="m-set-form" class="space-y-3 text-xs">
@@ -3877,7 +3936,8 @@ ${text}`;
             <p class="text-[11px] font-extrabold text-[#2C2621]">AI 번역 · 스캔 설정 (이 기기에만 저장)</p>
             <div>
               <label class="mb-1 block text-[11px] font-bold text-[#5C5148]">Gemini API 키</label>
-              <input name="geminiKey" type="password" value="${escapeHtml(getGeminiApiKey())}" placeholder="AIza..." autocomplete="off" class="w-full rounded-xl border border-[#E8DFD3] bg-white px-3 py-2 text-xs outline-none" />
+              <input name="geminiKey" type="password" value="${escapeHtml(getGeminiApiKey())}" placeholder="AQ..." autocomplete="off" class="w-full rounded-xl border border-[#E8DFD3] bg-white px-3 py-2 text-xs outline-none" />
+              <p class="mt-1 text-[10px] text-[#7C7065]">Google AI Studio의 AQ. 시작 키 전체를 붙여넣어 주세요. (v29: gemini-3.8-flash 연동)</p>
             </div>
             <div>
               <label class="mb-1 block text-[11px] font-bold text-[#5C5148]">내 식성 / 알레르기 조건 (메뉴판 분석용)</label>
