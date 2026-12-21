@@ -2505,13 +2505,20 @@
       const totalDays = Math.max(1, Number(state.trip.days) || 4);
       const localCur = state.trip.currency || 'JPY';
       const localSym = state.trip.currencySymbol || '';
+      const lastCur = state.trip.lastExpCurrency || (state.expenses.length ? (state.expenses[state.expenses.length - 1].currency || localCur) : localCur);
+      const lastDay = (state.trip.lastExpDay !== undefined && state.trip.lastExpDay !== null)
+        ? Number(state.trip.lastExpDay)
+        : (state.expenses.length && state.expenses[state.expenses.length - 1].day !== undefined
+            ? Number(state.expenses[state.expenses.length - 1].day)
+            : ui.selectedDay);
+      const lastCat = state.trip.lastExpCategory || (state.expenses.length ? (state.expenses[state.expenses.length - 1].category || EXPENSE_CATEGORIES[0]) : EXPENSE_CATEGORIES[0]);
       const ex = existing || {
         title: (prefill && prefill.title) || '',
-        currency: (prefill && prefill.currency) || localCur,
+        currency: (prefill && prefill.currency) || lastCur,
         amount: '',
         method: PAYMENT_METHODS[0],
-        category: (prefill && prefill.category) || EXPENSE_CATEGORIES[0],
-        day: (prefill && prefill.day !== undefined) ? prefill.day : ui.selectedDay,
+        category: (prefill && prefill.category) || lastCat,
+        day: (prefill && prefill.day !== undefined) ? prefill.day : lastDay,
         memo: '',
         placeId: (prefill && prefill.placeId) || '',
         photoId: '',
@@ -2656,6 +2663,9 @@
           photoId: finalPhotoId,
           photo: finalInlinePhoto
         };
+        state.trip.lastExpCurrency = data.currency;
+        state.trip.lastExpDay = data.day;
+        state.trip.lastExpCategory = data.category;
         if (isEdit) {
           Object.assign(existing, data);
           showToast('지출 내역을 수정했어요');
