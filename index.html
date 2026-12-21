@@ -184,7 +184,7 @@
   <script>
     const STORAGE_KEY = 'my_travel_planner_v2';
     const MULTI_STORAGE_KEY = 'my_travel_planner_multi_v1';
-    const CATEGORIES = ['식당', '카페·디저트', '쇼핑', '장보기', '관광', '교통'];
+    const CATEGORIES = ['식당', '카페·디저트', '쇼핑', '관광', '교통', '기타'];
     const EXPENSE_CATEGORIES = ['식비', '교통', '쇼핑', '선물', '숙박', '관광', '기타'];
     const PAYMENT_METHODS = ['카드', '현금', '교통카드'];
     const TRANSPORTS = ['도보', '지하철', '버스', '택시', 'JR열차', '비행기', '직접운전'];
@@ -193,7 +193,7 @@
       '식당': { bg: 'bg-[#FBECE6]', text: 'text-[#C25C3B]' },
       '카페·디저트': { bg: 'bg-[#FDF5E6]', text: 'text-[#A6701A]' },
       '쇼핑': { bg: 'bg-[#F1EAF8]', text: 'text-[#6D4EA1]' },
-      '장보기': { bg: 'bg-[#E8F2EF]', text: 'text-[#3C6A5E]' },
+      '기타': { bg: 'bg-[#F4EFE7]', text: 'text-[#5C5148]' },
       '관광': { bg: 'bg-[#EBF1F8]', text: 'text-[#3C6196]' },
       '교통': { bg: 'bg-[#E6F4F1]', text: 'text-[#2F6F68]' }
     };
@@ -203,7 +203,9 @@
       '지하철': 'train-front',
       '버스': 'bus',
       '택시': 'car',
-      'JR열차': 'train-track'
+      'JR열차': 'train-track',
+      '비행기': 'plane',
+      '직접운전': 'car'
     };
 
     function uid(prefix = 'id') {
@@ -461,7 +463,7 @@
                       {
                               "id": "p14",
                               "name": "中央市場",
-                              "category": "장보기",
+                              "category": "기타",
                               "area": "오타루",
                               "walkMin": 0,
                               "memo": "",
@@ -797,7 +799,7 @@
                       {
                               "id": "p35",
                               "name": "다이소 삿포로22스퀘어점",
-                              "category": "장보기",
+                              "category": "기타",
                               "area": "오도리",
                               "walkMin": 8,
                               "memo": "",
@@ -829,7 +831,7 @@
                       {
                               "id": "p37",
                               "name": "메가 돈키호테 타누키코지 본점",
-                              "category": "장보기",
+                              "category": "기타",
                               "area": "스스키노",
                               "walkMin": 8,
                               "memo": "",
@@ -879,6 +881,10 @@
       rec.expenses.forEach(e => {
         if (e.category === '입장·체험') e.category = '관광';
       });
+      rec.places.forEach(p => {
+        if (p.category === '장보기') p.category = '기타';
+      });
+      if (rec.trip && rec.trip.lastPlaceCategory === '장보기') rec.trip.lastPlaceCategory = '기타';
       return rec;
     }
 
@@ -928,8 +934,13 @@
                 if (e.category === '입장·체험') e.category = '관광';
               });
             }
+            if (Array.isArray(parsed.places)) {
+              parsed.places.forEach(p => {
+                if (p.category === '장보기') p.category = '기타';
+              });
+            }
             // Auto-append newly added Google Maps places without losing user data
-            const extraPlaces = [{"id": "p23", "name": "d:matcha Kyoto Sapporo", "category": "카페·디저트", "area": "오도리", "walkMin": 3, "memo": "", "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJLah8WDspC18RKQ0IXFlcrDo", "day": 0, "time": "", "done": false, "hidden": false, "transportToNext": "도보", "noteToNext": "", "nearby": ""}, {"id": "p24", "name": "교쿠스이엔", "category": "카페·디저트", "area": "오도리", "walkMin": 8, "memo": "", "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJcXT6o4IpC18RMd0YfckGVJw", "day": 0, "time": "", "done": false, "hidden": false, "transportToNext": "도보", "noteToNext": "", "nearby": ""}, {"id": "p25", "name": "Nemuro Hanamaru Cocono Susukino", "category": "식당", "area": "스스키노", "walkMin": 11, "memo": "", "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJWwgmO_YpC18RM0sWaNAfRjk", "day": 0, "time": "", "done": false, "hidden": false, "transportToNext": "도보", "noteToNext": "", "nearby": ""}, {"id": "p26", "name": "에비소바 이치겐", "category": "식당", "area": "스스키노", "walkMin": 17, "memo": "", "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJz4qGso4pC18R4wEprPFt2wE", "day": 0, "time": "", "done": false, "hidden": false, "transportToNext": "도보", "noteToNext": "", "nearby": ""}, {"id": "p27", "name": "홋카이도 아카렌가 청사", "category": "관광", "area": "오도리", "walkMin": 3, "memo": "", "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJAxSX_p4pC18RpeLC1zEQ6s4", "day": 0, "time": "", "done": false, "hidden": false, "transportToNext": "도보", "noteToNext": "", "nearby": ""}, {"id": "p28", "name": "롯카테이 삿포로 본점", "category": "카페·디저트", "area": "삿포로역", "walkMin": 6, "memo": "", "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJN5rQlZ8pC18RHrY67ROV2mo", "day": 0, "time": "", "done": false, "hidden": false, "transportToNext": "도보", "noteToNext": "", "nearby": ""}, {"id": "p29", "name": "키타카로 삿포로본점", "category": "카페·디저트", "area": "오도리", "walkMin": 2, "memo": "", "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJq6qePZwpC18RtS5FF_v5uMA", "day": 0, "time": "", "done": false, "hidden": false, "transportToNext": "도보", "noteToNext": "", "nearby": ""}, {"id": "p30", "name": "로바다야 쿠시로", "category": "식당", "area": "스스키노", "walkMin": 14, "memo": "", "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJqQqg2YYpC18Rmot-nk2s_ZQ", "day": 0, "time": "", "done": false, "hidden": false, "transportToNext": "도보", "noteToNext": "", "nearby": ""}, {"id": "p31", "name": "신치토세 공항", "category": "교통", "area": "치토세", "walkMin": 0, "memo": "", "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJ3RpcnUUgdV8R9oH25Xxguho", "day": 0, "time": "", "done": false, "hidden": false, "transportToNext": "도보", "noteToNext": "", "nearby": ""}, {"id": "p32", "name": "오타루", "category": "관광", "area": "오타루", "walkMin": 0, "memo": "", "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJD533yazhCl8Ra7Pc1E3UnUU", "day": 0, "time": "", "done": false, "hidden": false, "transportToNext": "도보", "noteToNext": "", "nearby": ""}, {"id": "p33", "name": "유니클로 도큐백화점 삿포로점", "category": "쇼핑", "area": "니시구", "walkMin": 0, "memo": "", "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJUWV6OtUpC18RBM3E7PfXD0Y", "day": 0, "time": "", "done": false, "hidden": false, "transportToNext": "도보", "noteToNext": "", "nearby": ""}, {"id": "p34", "name": "Lupicia", "category": "쇼핑", "area": "오도리", "walkMin": 4, "memo": "", "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJkzLD35wpC18RWRE-EnCnEKk", "day": 0, "time": "", "done": false, "hidden": false, "transportToNext": "도보", "noteToNext": "", "nearby": ""}, {"id": "p35", "name": "다이소 삿포로22스퀘어점", "category": "장보기", "area": "오도리", "walkMin": 8, "memo": "", "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJuZ1N8ScpC18RWHvkVT7kfis", "day": 0, "time": "", "done": false, "hidden": false, "transportToNext": "도보", "noteToNext": "", "nearby": ""}, {"id": "p36", "name": "네무로 하나마루 미레도점", "category": "식당", "area": "오도리", "walkMin": 3, "memo": "", "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJHydGiMwpC18RTycKO6jR04M", "day": 0, "time": "", "done": false, "hidden": false, "transportToNext": "도보", "noteToNext": "", "nearby": ""}, {"id": "p37", "name": "메가 돈키호테 타누키코지 본점", "category": "장보기", "area": "스스키노", "walkMin": 8, "memo": "", "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJYasDYuApC18RKhUT7I_KxDY", "day": 0, "time": "", "done": false, "hidden": false, "transportToNext": "도보", "noteToNext": "", "nearby": ""}];
+            const extraPlaces = [{"id": "p23", "name": "d:matcha Kyoto Sapporo", "category": "카페·디저트", "area": "오도리", "walkMin": 3, "memo": "", "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJLah8WDspC18RKQ0IXFlcrDo", "day": 0, "time": "", "done": false, "hidden": false, "transportToNext": "도보", "noteToNext": "", "nearby": ""}, {"id": "p24", "name": "교쿠스이엔", "category": "카페·디저트", "area": "오도리", "walkMin": 8, "memo": "", "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJcXT6o4IpC18RMd0YfckGVJw", "day": 0, "time": "", "done": false, "hidden": false, "transportToNext": "도보", "noteToNext": "", "nearby": ""}, {"id": "p25", "name": "Nemuro Hanamaru Cocono Susukino", "category": "식당", "area": "스스키노", "walkMin": 11, "memo": "", "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJWwgmO_YpC18RM0sWaNAfRjk", "day": 0, "time": "", "done": false, "hidden": false, "transportToNext": "도보", "noteToNext": "", "nearby": ""}, {"id": "p26", "name": "에비소바 이치겐", "category": "식당", "area": "스스키노", "walkMin": 17, "memo": "", "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJz4qGso4pC18R4wEprPFt2wE", "day": 0, "time": "", "done": false, "hidden": false, "transportToNext": "도보", "noteToNext": "", "nearby": ""}, {"id": "p27", "name": "홋카이도 아카렌가 청사", "category": "관광", "area": "오도리", "walkMin": 3, "memo": "", "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJAxSX_p4pC18RpeLC1zEQ6s4", "day": 0, "time": "", "done": false, "hidden": false, "transportToNext": "도보", "noteToNext": "", "nearby": ""}, {"id": "p28", "name": "롯카테이 삿포로 본점", "category": "카페·디저트", "area": "삿포로역", "walkMin": 6, "memo": "", "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJN5rQlZ8pC18RHrY67ROV2mo", "day": 0, "time": "", "done": false, "hidden": false, "transportToNext": "도보", "noteToNext": "", "nearby": ""}, {"id": "p29", "name": "키타카로 삿포로본점", "category": "카페·디저트", "area": "오도리", "walkMin": 2, "memo": "", "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJq6qePZwpC18RtS5FF_v5uMA", "day": 0, "time": "", "done": false, "hidden": false, "transportToNext": "도보", "noteToNext": "", "nearby": ""}, {"id": "p30", "name": "로바다야 쿠시로", "category": "식당", "area": "스스키노", "walkMin": 14, "memo": "", "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJqQqg2YYpC18Rmot-nk2s_ZQ", "day": 0, "time": "", "done": false, "hidden": false, "transportToNext": "도보", "noteToNext": "", "nearby": ""}, {"id": "p31", "name": "신치토세 공항", "category": "교통", "area": "치토세", "walkMin": 0, "memo": "", "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJ3RpcnUUgdV8R9oH25Xxguho", "day": 0, "time": "", "done": false, "hidden": false, "transportToNext": "도보", "noteToNext": "", "nearby": ""}, {"id": "p32", "name": "오타루", "category": "관광", "area": "오타루", "walkMin": 0, "memo": "", "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJD533yazhCl8Ra7Pc1E3UnUU", "day": 0, "time": "", "done": false, "hidden": false, "transportToNext": "도보", "noteToNext": "", "nearby": ""}, {"id": "p33", "name": "유니클로 도큐백화점 삿포로점", "category": "쇼핑", "area": "니시구", "walkMin": 0, "memo": "", "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJUWV6OtUpC18RBM3E7PfXD0Y", "day": 0, "time": "", "done": false, "hidden": false, "transportToNext": "도보", "noteToNext": "", "nearby": ""}, {"id": "p34", "name": "Lupicia", "category": "쇼핑", "area": "오도리", "walkMin": 4, "memo": "", "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJkzLD35wpC18RWRE-EnCnEKk", "day": 0, "time": "", "done": false, "hidden": false, "transportToNext": "도보", "noteToNext": "", "nearby": ""}, {"id": "p35", "name": "다이소 삿포로22스퀘어점", "category": "기타", "area": "오도리", "walkMin": 8, "memo": "", "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJuZ1N8ScpC18RWHvkVT7kfis", "day": 0, "time": "", "done": false, "hidden": false, "transportToNext": "도보", "noteToNext": "", "nearby": ""}, {"id": "p36", "name": "네무로 하나마루 미레도점", "category": "식당", "area": "오도리", "walkMin": 3, "memo": "", "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJHydGiMwpC18RTycKO6jR04M", "day": 0, "time": "", "done": false, "hidden": false, "transportToNext": "도보", "noteToNext": "", "nearby": ""}, {"id": "p37", "name": "메가 돈키호테 타누키코지 본점", "category": "기타", "area": "스스키노", "walkMin": 8, "memo": "", "mapUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJYasDYuApC18RKhUT7I_KxDY", "day": 0, "time": "", "done": false, "hidden": false, "transportToNext": "도보", "noteToNext": "", "nearby": ""}];
             const existingUrls = new Set(parsed.places.map(p => p.mapUrl).filter(Boolean));
             const existingNames = new Set(parsed.places.map(p => (p.name || '').trim().toLowerCase()));
             extraPlaces.forEach(ep => {
@@ -1210,8 +1221,7 @@
         .sort((a, b) => {
           const ta = a.time || '99:99';
           const tb = b.time || '99:99';
-          if (ta !== tb) return ta.localeCompare(tb);
-          return (isHotelPlace(b) ? 1 : 0) - (isHotelPlace(a) ? 1 : 0);
+          return ta.localeCompare(tb);
         });
     }
 
@@ -1443,7 +1453,7 @@
           if (!hay.includes(q)) return false;
         }
         return true;
-      }).sort((a, b) => (isHotelPlace(b) ? 1 : 0) - (isHotelPlace(a) ? 1 : 0));
+      });
 
       const catButtons = ['전체', ...CATEGORIES].map(cat => {
         const active = ui.placeCategory === cat;
@@ -1754,7 +1764,7 @@
         btn.addEventListener('click', () => {
           const p = state.places.find(x => x.id === btn.dataset.schExpense);
           if (!p) return;
-          const catMap = { '식당': '식비', '카페·디저트': '식비', '쇼핑': '쇼핑', '장보기': '쇼핑', '관광': '관광', '교통': '교통' };
+          const catMap = { '식당': '식비', '카페·디저트': '식비', '쇼핑': '쇼핑', '장보기': '쇼핑', '관광': '관광', '교통': '교통', '기타': '기타' };
           openExpenseModal(null, {
             title: p.name,
             category: catMap[p.category] || '기타',
@@ -2400,7 +2410,8 @@
     function openPlaceModal(existing = null, defaultDay = 0) {
       const totalDays = Math.max(1, Number(state.trip.days) || 4);
       const isEdit = Boolean(existing);
-      const p = existing || { name: '', category: '식당', area: '', walkMin: 0, mapUrl: '', memo: '', nearby: '', day: defaultDay, time: '' };
+      const lastPlaceCat = (state.trip.lastPlaceCategory && CATEGORIES.includes(state.trip.lastPlaceCategory)) ? state.trip.lastPlaceCategory : CATEGORIES[0];
+      const p = existing || { name: '', category: lastPlaceCat, area: '', walkMin: 0, mapUrl: '', memo: '', nearby: '', day: defaultDay, time: '' };
       const initDays = existing ? getPlaceDays(existing) : (defaultDay > 0 ? [defaultDay] : []);
       const dayCheckboxes = Array.from({ length: totalDays }, (_, i) => {
         const d = i + 1;
@@ -2540,11 +2551,11 @@
           mapUrl: fd.get('mapUrl').trim(),
           nearby: fd.get('nearby').trim(),
           memo: fd.get('memo').trim(),
-          placeId: ex.placeId || '',
           photoId: finalPhotoId,
           photo: finalInlinePhoto
         };
         if (!data.name) return;
+        state.trip.lastPlaceCategory = data.category;
         if (isEdit) {
           Object.assign(existing, data);
           showToast('장소 정보를 수정했어요');
