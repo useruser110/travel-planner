@@ -363,11 +363,17 @@
           opacity: 0.85
         }).addTo(homeMapInstance);
       }
-      if (bounds.length === 1) {
-        homeMapInstance.setView(bounds[0], 14);
-      } else {
-        homeMapInstance.fitBounds(bounds, { padding: [26, 26] });
-      }
+      const applyFit = () => {
+        if (!homeMapInstance) return;
+        homeMapInstance.invalidateSize();
+        if (bounds.length === 1) {
+          homeMapInstance.setView(bounds[0], 12);
+        } else {
+          homeMapInstance.fitBounds(bounds, { padding: [46, 46], maxZoom: 13 });
+        }
+      };
+      applyFit();
+      setTimeout(applyFit, 150);
       if (note) note.textContent = `DAY${ui.selectedDay} · ${resolved.length}/${dayPlaces.length}곳 표시 (비행기 구간 제외)`;
     }
 
@@ -2024,10 +2030,11 @@
                         <a href="${escapeHtml(mapsDirUrl(p.name, nextPlace.name, state.trip.destination, 'transit'))}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 rounded-lg bg-[#FBECE6] px-2.5 py-1 text-[11px] font-bold text-[#C25C3B] hover:opacity-80">
                           실시간 차편 <i data-lucide="clock" class="h-3 w-3"></i>
                         </a>
-                      ` : ''}
-                      <a href="${escapeHtml(mapsDirUrl(p.name, nextPlace.name, state.trip.destination, p.transportToNext === '도보' ? 'walking' : (p.transportToNext === '직접운전' || p.transportToNext === '택시' ? 'driving' : '')))}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 rounded-lg bg-[#EBF1F8] px-2.5 py-1 text-[11px] font-bold text-[#3C6196] hover:opacity-80">
-                        경로 <i data-lucide="arrow-up-right" class="h-3 w-3"></i>
-                      </a>
+                      ` : `
+                        <a href="${escapeHtml(mapsDirUrl(p.name, nextPlace.name, state.trip.destination, p.transportToNext === '도보' ? 'walking' : (p.transportToNext === '직접운전' || p.transportToNext === '택시' ? 'driving' : '')))}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 rounded-lg bg-[#EBF1F8] px-2.5 py-1 text-[11px] font-bold text-[#3C6196] hover:opacity-80">
+                          경로 <i data-lucide="arrow-up-right" class="h-3 w-3"></i>
+                        </a>
+                      `}
                     </div>
                   </div>
                 ` : ''}
@@ -3419,7 +3426,7 @@
       const t = state.trip;
       openModal(`
         <div class="mb-4 flex items-center justify-between">
-          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v25</span></h3>
+          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v26</span></h3>
           <button type="button" id="m-close" class="text-[#7C7065]"><i data-lucide="x" class="h-5 w-5"></i></button>
         </div>
         <form id="m-set-form" class="space-y-3 text-xs">
