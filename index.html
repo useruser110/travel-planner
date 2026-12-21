@@ -248,30 +248,41 @@
       return null;
     }
 
+    const KNOWN_PLACE_COORDS = {"d:matcha Kyoto Sapporo": [43.0637386, 141.3530324], "교쿠스이엔": [43.0599905, 141.3583122], "Nemuro Hanamaru Cocono Susukino": [43.0552274, 141.3527459], "에비소바 이치겐": [43.05129, 141.3455201], "홋카이도 아카렌가 청사": [43.0639188, 141.3479716], "롯카테이 삿포로 본점": [43.0660965, 141.3465712], "키타카로 삿포로본점": [43.0619423, 141.3488691], "로바다야 쿠시로": [43.0528583, 141.3538665], "신치토세 공항": [42.7791317, 141.6866364], "오타루": [43.1976982, 140.9936905], "유니클로 도큐백화점 삿포로점": [43.061569, 141.2823711], "Lupicia": [43.0607986, 141.3542247], "다이소 삿포로22스퀘어점": [43.0584249, 141.3555554], "네무로 하나마루 미레도점": [43.0647259, 141.3517014], "메가 돈키호테 타누키코지 본점": [43.0569601, 141.3525636], "クララビューティクリニック札幌院": [43.0688627, 141.3491592], "Kapital": [43.05818, 141.3566511], "삿포로 파르코": [43.058767, 141.353181], "Bshop 札幌ステラプレイス店": [43.0680929, 141.3511087], "FREAK'S STORE": [43.0680995, 141.3515436], "빔스 삿포로": [43.0595989, 141.3536904], "몽벨 삿포로 아카렌가 테라스": [43.0638589, 141.3508723], "모이와산 로프웨이 산로쿠역": [43.0316421, 141.3331126], "츠키사무 온천": [43.0110062, 141.4224771], "구 테미야선 기찻길": [43.1990642, 140.9987363], "루 캬토리에무": [43.2013032, 141.0001962], "언 델리스": [43.1870178, 141.0045051], "스시도코로슌": [43.1960503, 140.9995019], "오타루 뮤즈": [43.1940229, 140.9964822], "宇治園 札幌直営店": [43.0662796, 141.3727537], "삿포로 맥주 박물관": [43.0714671, 141.3689124], "보난자": [43.0705329, 141.3587845], "타케에 스시": [43.0584985, 141.3583506], "간넨": [43.0579406, 141.3586442], "에스콘 필드 홋카이도": [42.9905064, 141.5492924], "삿포로 그랜드 호텔": [43.0626869, 141.3509469], "中央市場": [43.0714, 141.3189]};
+
     async function resolvePlaceCoords(p) {
       if (!p) return null;
       if (typeof p.lat === 'number' && typeof p.lng === 'number') return { lat: p.lat, lon: p.lng };
       if (typeof p.lat === 'number' && typeof p.lon === 'number') return { lat: p.lat, lon: p.lon };
+      const nameKey = String(p.name || '').trim();
+      if (nameKey && KNOWN_PLACE_COORDS[nameKey]) {
+        const [lat, lon] = KNOWN_PLACE_COORDS[nameKey];
+        return { lat, lon };
+      }
       const fromUrl = extractCoordsFromUrl(p.mapUrl);
       if (fromUrl) return fromUrl;
+      // Clean fallback geocoding for future custom places
       const dest = (state.trip.destination || '').trim();
-      const q = `${p.name || ''} ${p.area || ''} ${dest}`.trim();
-      if (!q) return null;
-      const key = q.toLowerCase();
-      if (placeCoordCache[key] !== undefined) return placeCoordCache[key];
-      try {
-        const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`, {
-          headers: { 'Accept-Language': 'ko,en' }
-        });
-        if (!res.ok) { placeCoordCache[key] = null; return null; }
-        const arr = await res.json();
-        if (Array.isArray(arr) && arr.length > 0) {
-          const out = { lat: Number(arr[0].lat), lon: Number(arr[0].lon) };
-          placeCoordCache[key] = out;
-          return out;
+      const queries = [nameKey, `${nameKey} ${dest}`.trim()].filter(Boolean);
+      for (const q of queries) {
+        const key = q.toLowerCase();
+        if (placeCoordCache[key] !== undefined) {
+          if (placeCoordCache[key]) return placeCoordCache[key];
+          continue;
         }
-      } catch (_) {}
-      placeCoordCache[key] = null;
+        try {
+          const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`);
+          if (res.ok) {
+            const arr = await res.json();
+            if (Array.isArray(arr) && arr.length > 0) {
+              const out = { lat: Number(arr[0].lat), lon: Number(arr[0].lon) };
+              placeCoordCache[key] = out;
+              return out;
+            }
+          }
+        } catch (_) {}
+        placeCoordCache[key] = null;
+      }
       return null;
     }
 
@@ -324,7 +335,7 @@
         return;
       }
       homeMapInstance = L.map(wrap, { zoomControl: true, attributionControl: false });
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18 }).addTo(homeMapInstance);
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18 }).addTo(homeMapInstance);
 
       const bounds = [];
       resolved.forEach(item => {
@@ -1664,10 +1675,10 @@
           ${dayPlaces.length > 0 ? `
           <div class="border-b border-[#EAE1D5] bg-[#FAF7F2] px-4 py-3">
             <div class="mb-2 flex items-center justify-between gap-2">
-              <span class="inline-flex items-center gap-1.5 text-xs font-bold text-[#2C2621]">
+              <span class="inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 text-xs font-bold text-[#2C2621]">
                 <i data-lucide="map" class="h-3.5 w-3.5 text-[#4A6FA5]"></i>DAY${ui.selectedDay} 동선 지도
               </span>
-              <span id="home-map-note" class="text-[10px] font-semibold text-[#7C7065]">동선을 불러오는 중…</span>
+              <span id="home-map-note" class="truncate text-right text-[10px] font-semibold text-[#7C7065]">동선을 불러오는 중…</span>
             </div>
             <div id="home-mini-map" class="h-48 w-full overflow-hidden rounded-2xl border border-[#E8DFD3] bg-[#EAE1D5]/40"></div>
           </div>` : ''}
@@ -3408,7 +3419,7 @@
       const t = state.trip;
       openModal(`
         <div class="mb-4 flex items-center justify-between">
-          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v24</span></h3>
+          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v25</span></h3>
           <button type="button" id="m-close" class="text-[#7C7065]"><i data-lucide="x" class="h-5 w-5"></i></button>
         </div>
         <form id="m-set-form" class="space-y-3 text-xs">
