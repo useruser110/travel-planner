@@ -1208,10 +1208,12 @@
         .filter(p => !p.hidden && getPlaceDays(p).includes(dayNum))
         .map(p => {
           const slot = getPlaceDaySlot(p, dayNum);
+          const hasOrder = typeof slot.order === 'number' && !Number.isNaN(slot.order);
           return {
             ...p,
             _raw: p,
             _day: dayNum,
+            _order: hasOrder ? slot.order : null,
             time: slot.time || '',
             done: Boolean(slot.done),
             transportToNext: slot.transportToNext || '도보',
@@ -1219,6 +1221,9 @@
           };
         })
         .sort((a, b) => {
+          if (a._order !== null && b._order !== null) return a._order - b._order;
+          if (a._order !== null) return -1;
+          if (b._order !== null) return 1;
           const ta = a.time || '99:99';
           const tb = b.time || '99:99';
           return ta.localeCompare(tb);
@@ -1819,9 +1824,12 @@
                 </div>`;
 
             return `
-              <div class="space-y-2">
+              <div class="sch-drag-item space-y-2 transition-transform" data-sch-item="${p.id}">
                 <div class="card p-3.5 ${p.done ? 'opacity-70' : ''}">
-                  <div class="flex items-start gap-3">
+                  <div class="flex items-start gap-2.5">
+                    <button type="button" data-drag-handle="${p.id}" title="길게 끌어 순서 변경" class="mt-0.5 flex h-7 w-5 shrink-0 cursor-grab touch-none items-center justify-center rounded text-[#A89B8E] hover:bg-[#F4EFE7] hover:text-[#5C5148] active:cursor-grabbing">
+                      <i data-lucide="grip-vertical" class="h-4 w-4"></i>
+                    </button>
                     <input type="checkbox" data-sch-done="${p.id}" ${p.done ? 'checked' : ''} class="mt-1 h-4 w-4 cursor-pointer accent-[#4F7A6E]" />
                     <div class="min-w-0 flex-1">
                       <div class="flex flex-wrap items-center justify-between gap-2">
@@ -1871,10 +1879,13 @@
       el.innerHTML = `
         <div class="pill-scroll flex items-center gap-2 overflow-x-auto pb-0.5">${dayTabsHtml}</div>
         ${timetableHtml}
-        <div class="flex items-center justify-between px-1">
-          <h2 class="text-sm font-extrabold text-[#2C2621]">DAY${ui.selectedDay} · ${escapeHtml(getDayLabelDate(ui.selectedDay))}</h2>
-          <div class="flex items-center gap-1.5">
-            <button type="button" id="sch-btn-expense-day" class="inline-flex items-center gap-1 rounded-full border border-[#E8DFD3] bg-white px-3 py-1.5 text-xs font-bold text-[#C25C3B] hover:bg-[#FBECE6]">
+        <div class="flex items-center justify-between gap-2 px-1">
+          <h2 class="truncate text-sm font-extrabold text-[#2C2621]">DAY${ui.selectedDay} · ${escapeHtml(getDayLabelDate(ui.selectedDay))}</h2>
+          <div class="flex shrink-0 items-center gap-1.5">
+            <button type="button" id="sch-btn-sort-time" title="시간순으로 정렬" class="inline-flex items-center gap-1 rounded-full border border-[#E8DFD3] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#6D6257] hover:bg-[#F4EFE7]">
+              <i data-lucide="clock" class="h-3 w-3"></i> 시간순
+            </button>
+            <button type="button" id="sch-btn-expense-day" class="inline-flex items-center gap-1 rounded-full border border-[#E8DFD3] bg-white px-2.5 py-1.5 text-xs font-bold text-[#C25C3B] hover:bg-[#FBECE6]">
               <i data-lucide="wallet" class="h-3.5 w-3.5"></i> 지출
             </button>
             <button type="button" id="sch-btn-add" class="inline-flex items-center gap-1 rounded-full bg-[#2C2621] px-3 py-1.5 text-xs font-bold text-white hover:opacity-90">
@@ -1882,7 +1893,7 @@
             </button>
           </div>
         </div>
-        <div class="space-y-2">${timelineHtml}</div>
+        <div id="sch-timeline-list" class="space-y-2">${timelineHtml}</div>
       `;
 
       el.querySelectorAll('[data-sch-day]').forEach(btn => {
@@ -1893,7 +1904,93 @@
         });
       });
       el.querySelector('#sch-btn-add')?.addEventListener('click', () => openPlaceModal(null, ui.selectedDay));
+      el.querySelector('#sch-btn-sort-time')?.addEventListener('click', () => {
+        const list = getDayPlaces(ui.selectedDay);
+        list.forEach(item => {
+          const raw = state.places.find(x => x.id === item.id);
+          if (raw && raw.daySlots && raw.daySlots[ui.selectedDay]) {
+            delete raw.daySlots[ui.selectedDay].order;
+          }
+        });
+        saveState();
+        renderAll();
+        showToast('시간순으로 정렬했어요');
+      });
       el.querySelector('#sch-btn-expense-day')?.addEventListener('click', () => openExpenseModal(null, { day: ui.selectedDay }));
+
+      // Pointer-based Drag & Drop (works on Galaxy touch + PC mouse, allows untimed between timed!)
+      const timelineList = el.querySelector('#sch-timeline-list');
+      if (timelineList) {
+        let dragSrcId = null;
+        let dragEl = null;
+        let lastOverId = null;
+        let lastPlaceAfter = false;
+
+        timelineList.querySelectorAll('[data-drag-handle]').forEach(handle => {
+          handle.addEventListener('pointerdown', (ev) => {
+            ev.preventDefault();
+            dragSrcId = handle.dataset.dragHandle;
+            dragEl = timelineList.querySelector(`[data-sch-item="${dragSrcId}"]`);
+            if (!dragEl) return;
+            dragEl.classList.add('opacity-60', 'ring-2', 'ring-[#D97757]/60', 'rounded-2xl');
+            handle.setPointerCapture?.(ev.pointerId);
+
+            const onMove = (mv) => {
+              const items = [...timelineList.querySelectorAll('[data-sch-item]')];
+              let found = null;
+              for (const node of items) {
+                const rect = node.getBoundingClientRect();
+                if (mv.clientY >= rect.top && mv.clientY <= rect.bottom) {
+                  found = { node, after: mv.clientY > rect.top + rect.height / 2 };
+                  break;
+                }
+              }
+              items.forEach(n => n.classList.remove('border-t-2', 'border-b-2', 'border-[#D97757]'));
+              if (found && found.node.dataset.schItem !== dragSrcId) {
+                lastOverId = found.node.dataset.schItem;
+                lastPlaceAfter = found.after;
+                found.node.classList.add(found.after ? 'border-b-2' : 'border-t-2', 'border-[#D97757]');
+              } else {
+                lastOverId = null;
+              }
+            };
+
+            const onUp = () => {
+              window.removeEventListener('pointermove', onMove);
+              window.removeEventListener('pointerup', onUp);
+              window.removeEventListener('pointercancel', onUp);
+              const items = [...timelineList.querySelectorAll('[data-sch-item]')];
+              items.forEach(n => n.classList.remove('border-t-2', 'border-b-2', 'border-[#D97757]', 'opacity-60', 'ring-2', 'ring-[#D97757]/60', 'rounded-2xl'));
+              if (dragSrcId && lastOverId && dragSrcId !== lastOverId) {
+                const ordered = getDayPlaces(ui.selectedDay).map(x => x.id);
+                const fromIdx = ordered.indexOf(dragSrcId);
+                if (fromIdx >= 0) {
+                  ordered.splice(fromIdx, 1);
+                  let toIdx = ordered.indexOf(lastOverId);
+                  if (toIdx >= 0) {
+                    if (lastPlaceAfter) toIdx += 1;
+                    ordered.splice(toIdx, 0, dragSrcId);
+                    ordered.forEach((pid, idx) => {
+                      const raw = state.places.find(x => x.id === pid);
+                      if (raw) setPlaceDaySlot(raw, ui.selectedDay, { order: idx });
+                    });
+                    saveState();
+                    renderAll();
+                    showToast('순서를 바꿨어요');
+                  }
+                }
+              }
+              dragSrcId = null;
+              dragEl = null;
+              lastOverId = null;
+            };
+
+            window.addEventListener('pointermove', onMove);
+            window.addEventListener('pointerup', onUp);
+            window.addEventListener('pointercancel', onUp);
+          });
+        });
+      }
       el.querySelectorAll('[data-sch-expense]').forEach(btn => {
         btn.addEventListener('click', () => {
           const p = state.places.find(x => x.id === btn.dataset.schExpense);
@@ -2221,24 +2318,45 @@
       });
     }
 
+    const liveFxCache = {};
+    async function fetchLiveRateForCurrency(cur) {
+      if (!cur || cur === 'KRW') return { rate: 1, label: '원화 기준' };
+      const cached = liveFxCache[cur];
+      if (cached && Date.now() - cached.ts < 15 * 60 * 1000) return cached;
+      try {
+        const res = await fetch(`https://open.er-api.com/v6/latest/${encodeURIComponent(cur)}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.rates && data.rates.KRW) {
+            const out = { rate: Number(data.rates.KRW), label: 'open.er-api 실시간', ts: Date.now() };
+            liveFxCache[cur] = out;
+            return out;
+          }
+        }
+      } catch (_) {}
+      const res2 = await fetch(`https://api.frankfurter.app/latest?from=${encodeURIComponent(cur)}&to=KRW`);
+      if (!res2.ok) throw new Error('FX fetch failed');
+      const data2 = await res2.json();
+      if (data2 && data2.rates && data2.rates.KRW) {
+        const out = { rate: Number(data2.rates.KRW), label: `${data2.date} Frankfurter`, ts: Date.now() };
+        liveFxCache[cur] = out;
+        return out;
+      }
+      throw new Error('Missing rate');
+    }
+
     async function fetchLiveFx() {
       const cur = state.trip.currency;
       if (!cur || cur === 'KRW') return;
       showToast('실시간 환율을 불러오는 중…');
       try {
-        const res = await fetch(`https://api.frankfurter.app/latest?from=${encodeURIComponent(cur)}&to=KRW`);
-        if (!res.ok) throw new Error('HTTP error');
-        const data = await res.json();
-        if (data && data.rates && data.rates.KRW) {
-          state.trip.fxRate = Number(data.rates.KRW);
-          state.trip.fxUpdated = `${data.date} 기준 (Frankfurter)`;
-          saveState();
-          renderExpenses();
-          if (window.lucide) lucide.createIcons();
-          showToast(`환율 업데이트 완료: 1${cur} = ${state.trip.fxRate.toFixed(2)}원`);
-        } else {
-          throw new Error('Missing rate');
-        }
+        const got = await fetchLiveRateForCurrency(cur);
+        state.trip.fxRate = got.rate;
+        state.trip.fxUpdated = got.label;
+        saveState();
+        renderExpenses();
+        if (window.lucide) lucide.createIcons();
+        showToast(`환율 업데이트 완료: 1${cur} = ${state.trip.fxRate.toFixed(2)}원`);
       } catch (err) {
         showToast('환율을 불러오지 못했어요. 설정에서 직접 입력할 수 있어요.');
       }
@@ -2772,6 +2890,13 @@
               <input name="amount" type="number" min="1" step="any" value="${escapeHtml(ex.amount ?? '')}" required placeholder="0" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-3 py-2 text-sm outline-none" />
             </div>
           </div>
+          <div id="m-exp-fx-box" class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-3 py-2 ${initCur === 'KRW' ? 'hidden' : ''}">
+            <label class="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-[#4A6FA5]">
+              <input type="checkbox" id="m-exp-live-fx" ${state.trip.useLiveFxRate ? 'checked' : ''} class="h-3.5 w-3.5 accent-[#4A6FA5]" />
+              <span>실시간 환율 반영</span>
+            </label>
+            <span id="m-exp-fx-preview" class="text-[11px] font-semibold text-[#5C5148]"></span>
+          </div>
           <div class="grid grid-cols-3 gap-2">
             <div>
               <label class="mb-1 block font-bold text-[#5C5148]">결제 수단</label>
@@ -2957,9 +3082,60 @@
         });
       }
 
+      const fxBox = document.getElementById('m-exp-fx-box');
+      const liveFxChk = document.getElementById('m-exp-live-fx');
+      const fxPreview = document.getElementById('m-exp-fx-preview');
+      let modalLiveRate = null;
+      let modalLiveLabel = '';
+
+      async function updateFxPreview() {
+        if (!fxBox || !liveFxChk || !fxPreview) return;
+        const c = curSel.value || localCur;
+        const isKRW = c === 'KRW';
+        fxBox.classList.toggle('hidden', isKRW);
+        if (isKRW) return;
+        const amt = Number(amtInput && amtInput.value) || 0;
+        const useLive = Boolean(liveFxChk.checked);
+        let rate = Number(state.trip.fxRate) || 1;
+        let label = '수동 환율';
+        if (useLive) {
+          if (modalLiveRate && modalLiveRate.cur === c) {
+            rate = modalLiveRate.rate;
+            label = modalLiveLabel;
+          } else {
+            fxPreview.textContent = '실시간 환율 조회 중…';
+            try {
+              const got = await fetchLiveRateForCurrency(c);
+              modalLiveRate = { cur: c, rate: got.rate };
+              modalLiveLabel = got.label;
+              rate = got.rate;
+              label = got.label;
+            } catch (_) {
+              fxPreview.textContent = `조회 실패 · 수동 환율(1${c}=${rate.toFixed(2)}원)`;
+              return;
+            }
+          }
+        }
+        const krwVal = Math.round(amt * rate);
+        fxPreview.textContent = amt > 0
+          ? `≈ ₩${krwVal.toLocaleString('ko-KR')} (${label} 1${c}=${rate.toFixed(2)}원)`
+          : `${label}: 1${c} = ${rate.toFixed(2)}원`;
+      }
+
+      if (liveFxChk) {
+        liveFxChk.addEventListener('change', () => {
+          state.trip.useLiveFxRate = liveFxChk.checked;
+          saveState();
+          updateFxPreview();
+        });
+      }
+      if (amtInput) amtInput.addEventListener('input', updateFxPreview);
+      updateFxPreview();
+
       curSel.addEventListener('change', () => {
         amtLabel.textContent = `금액 (${curSel.value}) *`;
         updateSplitPreview();
+        updateFxPreview();
       });
       document.getElementById('m-exp-form').addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -3070,7 +3246,7 @@
       const t = state.trip;
       openModal(`
         <div class="mb-4 flex items-center justify-between">
-          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v22</span></h3>
+          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v23</span></h3>
           <button type="button" id="m-close" class="text-[#7C7065]"><i data-lucide="x" class="h-5 w-5"></i></button>
         </div>
         <form id="m-set-form" class="space-y-3 text-xs">
