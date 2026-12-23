@@ -5233,6 +5233,7 @@ ${text}`;
               </div>
             </div>
             <div id="m-exp-scan-status" class="mt-2 hidden rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#5C5148] break-all"></div>
+            <div id="m-exp-split-box" class="mt-2 hidden rounded-xl border border-[#D4DFEE] bg-white p-2.5"></div>
           </div>` : ''}
           <div>
             <label class="mb-1 block font-bold text-[#5C5148]">내용 *</label>
@@ -5387,7 +5388,7 @@ ${text}`;
           expPhotoPrev.src = dataUrl;
           expPhotoPrev.classList.remove('hidden');
           expPhotoClear.classList.remove('hidden');
-          const prompt = `첨부된 영수증 사진에서 결제 정보를 추출해 JSON으로만 응답해줘.
+          const prompt = `첨부된 영수증 사진에서 결제 정보와 개별 품목 목록을 추출해 JSON으로만 응답해줘.
 허용 카테고리: ${EXPENSE_CATEGORIES.join(', ')}
 기본 여행 통화: ${localCur}
 여행 시작일: ${state.trip.startDate || ''} (${totalDays}일)
@@ -5399,8 +5400,20 @@ ${text}`;
   "currency": "JPY 또는 KRW 등 ISO 통화코드",
   "date": "YYYY-MM-DD (보이지 않으면 빈 문자열)",
   "category": "허용 카테고리 중 가장 가까운 하나",
-  "memo": "한국어 주요 품목 1~3개 요약 (영수증 원문 가게명 / 주요 품목 원문). 예: 삼각김밥, 녹차 (セブン-イレブン / おにぎり, 緑茶)"
-}`;
+  "memo": "한국어 주요 품목 1~3개 요약 (영수증 원문 가게명 / 주요 품목 원문). 예: 삼각김밥, 녹차 (セブン-イレブン / おにぎり, 緑茶)",
+  "items": [
+    {
+      "name": "한국어 품목명 (간단히)",
+      "originalName": "영수증 원문 품목명",
+      "amount": 320,
+      "category": "허용 카테고리 중 이 품목에 가장 가까운 하나"
+    }
+  ]
+}
+규칙:
+- 품목 금액은 영수증에 적힌 숫자(수량 반영 합계)를 넣어줘.
+- 세금/할인 줄은 items에 넣지 말고 총액(amount)에만 반영해줘.
+- 품목이 1개이거나 잘 안 보이면 items는 빈 배열 []로 줘.`;
           const parsed = await callGeminiVision(prompt, dataUrl, true);
           const formEl = document.getElementById('m-exp-form');
           const titleInp = formEl.querySelector('input[name="title"]');
@@ -5438,6 +5451,51 @@ ${text}`;
           if (scanStatusEl) {
             scanStatusEl.className = 'mt-2 rounded-lg bg-[#F2F8F6] px-2.5 py-1.5 text-[11px] font-bold text-[#2F5E52]';
             scanStatusEl.textContent = '자동 입력 완료! 금액과 항목을 확인 후 저장해 주세요.';
+          }
+          const splitBox = document.getElementById('m-exp-split-box');
+          const rawItems = Array.isArray(parsed.items)
+            ? parsed.items.map(it => ({
+                name: String(it?.name || it?.originalName || '').trim(),
+                originalName: String(it?.originalName || '').trim(),
+                amount: Number(String(it?.amount ?? '').replace(/[^0-9.]/g, '')) || 0,
+                category: EXPENSE_CATEGORIES.includes(it?.category) ? it.category : (EXPENSE_CATEGORIES.includes(parsed.category) ? parsed.category : '기타')
+              })).filter(it => it.name && it.amount > 0)
+            : [];
+          if (splitBox && rawItems.length >= 2) {
+            const sumItems = rawItems.reduce((s, x) => s + x.amount, 0);
+            const curCode = curEl ? curEl.value : localCur;
+            splitBox.classList.remove('hidden');
+            splitBox.innerHTML = `
+              <div class="flex flex-wrap items-center justify-between gap-1.5">
+                <span class="text-[11px] font-extrabold text-[#2C2621]">품목 ${rawItems.length}개 감지됨</span>
+                <span class="text-[10px] font-bold text-[#7C7065]">품목 합계 ${escapeHtml(formatMoney(sumItems, curCode))}</span>
+              </div>
+              <p class="mt-0.5 text-[10px] text-[#7C7065]">카테고리가 섞여 있다면 품목별로 나눠서 저장할 수 있어요.</p>
+              <div class="mt-2 flex gap-1.5">
+                <button type="button" id="m-exp-split-open" class="flex-1 rounded-lg bg-[#4A6FA5] px-2.5 py-1.5 text-[11px] font-bold text-white hover:opacity-90">품목별 ${rawItems.length}건으로 나누기</button>
+                <button type="button" id="m-exp-split-keep" class="rounded-lg border border-[#E8DFD3] bg-[#FAF7F2] px-2.5 py-1.5 text-[11px] font-bold text-[#6D6257]">1건 유지</button>
+              </div>
+            `;
+            document.getElementById('m-exp-split-keep')?.addEventListener('click', () => {
+              splitBox.classList.add('hidden');
+            });
+            document.getElementById('m-exp-split-open')?.addEventListener('click', () => {
+              const methodEl = formEl.querySelector('select[name="method"]');
+              const placeEl = formEl.querySelector('select[name="placeId"]');
+              openReceiptSplitModal({
+                storeTitle: (titleInp ? titleInp.value.trim() : '') || '영수증',
+                totalAmount: Number(amtEl ? amtEl.value : numAmt) || sumItems,
+                currency: curCode,
+                day: Number(dayEl ? dayEl.value : (ui.selectedDay || 1)) || 1,
+                method: methodEl ? methodEl.value : (state.trip.lastExpMethod || '카드'),
+                placeId: placeEl ? placeEl.value : '',
+                photoData: pendingExpPhotoData,
+                items: rawItems
+              });
+            });
+          } else if (splitBox) {
+            splitBox.classList.add('hidden');
+            splitBox.innerHTML = '';
           }
         } catch (err) {
           const msg = err && err.message ? err.message : '알 수 없는 오류';
@@ -5690,11 +5748,154 @@ ${text}`;
       });
     }
 
+    function openReceiptSplitModal(ctx) {
+      const storeTitle = ctx.storeTitle || '영수증';
+      const totalAmount = Number(ctx.totalAmount) || 0;
+      const currency = ctx.currency || (state.trip.currency || 'JPY');
+      const day = Number(ctx.day) || 1;
+      const method = ctx.method || '카드';
+      const placeId = ctx.placeId || '';
+      const photoData = ctx.photoData || null;
+      const rows = (ctx.items || []).map((it, i) => ({
+        checked: true,
+        name: it.name || `품목 ${i + 1}`,
+        originalName: it.originalName || '',
+        amount: Number(it.amount) || 0,
+        category: EXPENSE_CATEGORIES.includes(it.category) ? it.category : '기타'
+      }));
+
+      const renderRows = () => {
+        const listEl = document.getElementById('rs-list');
+        if (!listEl) return;
+        listEl.innerHTML = rows.map((r, idx) => `
+          <div class="rounded-xl border ${r.checked ? 'border-[#E8DFD3] bg-white' : 'border-[#EAE1D5] bg-[#FAF7F2] opacity-60'} p-2.5 space-y-1.5">
+            <div class="flex items-center gap-2">
+              <input type="checkbox" data-rs-chk="${idx}" ${r.checked ? 'checked' : ''} class="h-4 w-4 accent-[#D97757]" />
+              <input type="text" data-rs-name="${idx}" value="${escapeHtml(r.name)}" class="min-w-0 flex-1 rounded-lg border border-[#E8DFD3] bg-[#FAF7F2] px-2 py-1 text-xs font-bold text-[#2C2621] outline-none" />
+            </div>
+            ${r.originalName ? `<p class="pl-6 text-[10px] text-[#8C7E71] truncate">${escapeHtml(r.originalName)}</p>` : ''}
+            <div class="flex items-center gap-2 pl-6">
+              <select data-rs-cat="${idx}" class="rounded-lg border border-[#E8DFD3] bg-[#FAF7F2] px-2 py-1 text-[11px] font-semibold text-[#5C5148] outline-none">
+                ${EXPENSE_CATEGORIES.map(c => `<option value="${c}" ${r.category === c ? 'selected' : ''}>${c}</option>`).join('')}
+              </select>
+              <input type="number" step="any" data-rs-amt="${idx}" value="${r.amount}" class="w-24 rounded-lg border border-[#E8DFD3] bg-[#FAF7F2] px-2 py-1 text-right text-xs font-extrabold text-[#2C2621] outline-none" />
+              <span class="text-[10px] font-bold text-[#7C7065]">${escapeHtml(currency)}</span>
+            </div>
+          </div>
+        `).join('');
+
+        listEl.querySelectorAll('[data-rs-chk]').forEach(el => {
+          el.addEventListener('change', () => { rows[Number(el.dataset.rsChk)].checked = el.checked; renderRows(); });
+        });
+        listEl.querySelectorAll('[data-rs-name]').forEach(el => {
+          el.addEventListener('input', () => { rows[Number(el.dataset.rsName)].name = el.value; });
+        });
+        listEl.querySelectorAll('[data-rs-cat]').forEach(el => {
+          el.addEventListener('change', () => { rows[Number(el.dataset.rsCat)].category = el.value; });
+        });
+        listEl.querySelectorAll('[data-rs-amt]').forEach(el => {
+          el.addEventListener('input', () => { rows[Number(el.dataset.rsAmt)].amount = Number(el.value) || 0; updateSummary(); });
+        });
+        updateSummary();
+      };
+
+      const updateSummary = () => {
+        const active = rows.filter(r => r.checked && r.amount > 0);
+        const selSum = active.reduce((s, r) => s + r.amount, 0);
+        const diff = Math.round((totalAmount - selSum) * 100) / 100;
+        const sumEl = document.getElementById('rs-summary');
+        const btnEl = document.getElementById('rs-save-btn');
+        const diffBtn = document.getElementById('rs-add-diff-btn');
+        if (sumEl) {
+          const diffTxt = totalAmount > 0 && diff !== 0
+            ? ` · 총액과 차이 ${diff > 0 ? '+' : ''}${formatMoney(diff, currency)}`
+            : '';
+          sumEl.textContent = `선택 ${active.length}건 합계 ${formatMoney(selSum, currency)}${totalAmount > 0 ? ` / 영수증 총액 ${formatMoney(totalAmount, currency)}` : ''}${diffTxt}`;
+        }
+        if (diffBtn) {
+          if (totalAmount > 0 && diff > 0) {
+            diffBtn.classList.remove('hidden');
+            diffBtn.textContent = `차액(세금/기타) ${formatMoney(diff, currency)} 항목 추가`;
+          } else {
+            diffBtn.classList.add('hidden');
+          }
+        }
+        if (btnEl) {
+          btnEl.textContent = `선택한 ${active.length}건 저장`;
+          btnEl.disabled = active.length === 0;
+        }
+      };
+
+      openModal(`
+        <div class="space-y-3">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <h3 class="text-base font-extrabold text-[#2C2621]">영수증 품목별 나누어 저장</h3>
+              <p class="text-[11px] text-[#7C7065]">${escapeHtml(storeTitle)} · DAY${day} · ${escapeHtml(method)}</p>
+            </div>
+            <button type="button" id="m-close" class="rounded-lg p-1 text-[#7C7065] hover:bg-[#F4EFE7]"><i data-lucide="x" class="h-5 w-5"></i></button>
+          </div>
+          <div id="rs-list" class="max-h-[48vh] space-y-2 overflow-y-auto pr-0.5"></div>
+          <div class="rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-3 py-2 text-[11px] font-bold text-[#5C5148]">
+            <div id="rs-summary"></div>
+            <button type="button" id="rs-add-diff-btn" class="mt-1.5 hidden rounded-lg border border-[#D4DFEE] bg-white px-2.5 py-1 text-[10px] font-bold text-[#4A6FA5]"></button>
+          </div>
+          <div class="flex justify-end gap-2 pt-1">
+            <button type="button" id="rs-cancel" class="rounded-xl border border-[#E8DFD3] px-4 py-2 text-xs font-bold text-[#6D6257]">취소</button>
+            <button type="button" id="rs-save-btn" class="rounded-xl bg-[#D97757] px-4 py-2 text-xs font-bold text-white disabled:opacity-40">저장</button>
+          </div>
+        </div>
+      `);
+      document.getElementById('m-close')?.addEventListener('click', closeModal);
+      document.getElementById('rs-cancel')?.addEventListener('click', closeModal);
+      document.getElementById('rs-add-diff-btn')?.addEventListener('click', () => {
+        const selSum = rows.filter(r => r.checked && r.amount > 0).reduce((s, r) => s + r.amount, 0);
+        const diff = Math.round((totalAmount - selSum) * 100) / 100;
+        if (diff > 0) {
+          rows.push({ checked: true, name: '소비세 / 기타 차액', originalName: '', amount: diff, category: '기타' });
+          renderRows();
+        }
+      });
+      document.getElementById('rs-save-btn')?.addEventListener('click', async () => {
+        const selected = rows.filter(r => r.checked && r.name.trim() && r.amount > 0);
+        if (selected.length === 0) return;
+        let sharedPhotoId = '';
+        if (photoData && typeof idbPutPhoto === 'function') {
+          try {
+            sharedPhotoId = 'exp_' + Date.now() + '_split';
+            await idbPutPhoto(sharedPhotoId, photoData);
+          } catch (e) { sharedPhotoId = ''; }
+        }
+        selected.forEach((r, idx) => {
+          state.expenses.push({
+            id: 'e' + Date.now() + '_' + idx + '_' + Math.random().toString(36).slice(2, 5),
+            title: `${storeTitle} - ${r.name.trim()}`,
+            amount: Number(r.amount),
+            currency,
+            category: r.category,
+            method,
+            day,
+            placeId,
+            memo: r.originalName ? `${storeTitle} / ${r.originalName}` : `${storeTitle} 영수증 분할`,
+            photoId: sharedPhotoId
+          });
+        });
+        state.trip.lastExpCurrency = currency;
+        state.trip.lastExpDay = day;
+        saveState();
+        closeModal();
+        renderExpenses();
+        if (window.lucide) lucide.createIcons();
+        showToast(`${selected.length}건으로 나누어 저장했어요`);
+      });
+      renderRows();
+    }
+
     function openSettingsModal() {
       const t = state.trip;
       openModal(`
         <div class="mb-4 flex items-center justify-between">
-          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v39</span></h3>
+          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v40</span></h3>
           <button type="button" id="m-close" class="text-[#7C7065]"><i data-lucide="x" class="h-5 w-5"></i></button>
         </div>
         <form id="m-set-form" class="space-y-3 text-xs">
@@ -5744,7 +5945,7 @@ ${text}`;
             <div>
               <label class="mb-1 block text-[11px] font-bold text-[#5C5148]">Gemini API 키</label>
               <input name="geminiKey" type="password" value="${escapeHtml(getGeminiApiKey())}" placeholder="AQ..." autocomplete="off" class="w-full rounded-xl border border-[#E8DFD3] bg-white px-3 py-2 text-xs outline-none" />
-              <p class="mt-1 text-[10px] text-[#7C7065]">Google AI Studio의 AQ. 시작 키 전체를 붙여넣어 주세요. (v39: 홈 동선 지도 직관성 · 크게 보기 개선)</p>
+              <p class="mt-1 text-[10px] text-[#7C7065]">Google AI Studio의 AQ. 시작 키 전체를 붙여넣어 주세요. (v40: 영수증 품목별 나누어 저장 추가)</p>
             </div>
             <div>
               <label class="mb-1 block text-[11px] font-bold text-[#5C5148]">내 식성 / 알레르기 조건 (메뉴판 분석용)</label>
