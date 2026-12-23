@@ -168,11 +168,11 @@
         </span>
         <span>할 일</span>
       </button>
-      <button type="button" data-tab="more" class="tab-btn flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-semibold text-[#7C7065] transition hover:bg-[#FAF7F2]">
+      <button type="button" data-tab="places" class="tab-btn flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-semibold text-[#7C7065] transition hover:bg-[#FAF7F2]">
         <span class="tab-icon-wrap flex h-8 w-12 items-center justify-center rounded-full transition">
-          <i data-lucide="layout-grid" class="h-[18px] w-[18px]"></i>
+          <i data-lucide="map-pin" class="h-[18px] w-[18px]"></i>
         </span>
-        <span>더보기</span>
+        <span>장소</span>
       </button>
     </div>
   </nav>
@@ -2981,7 +2981,7 @@ ${text}`;
       const activeSec = document.getElementById(`view-${tab}`);
       if (activeSec) activeSec.classList.remove('hidden');
       document.querySelectorAll('.tab-btn').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.tab === (tab === 'places' ? 'more' : tab));
+        btn.classList.toggle('active', btn.dataset.tab === tab);
       });
       if (tab === 'expenses') {
         renderExpenseChart();
@@ -3069,20 +3069,18 @@ ${text}`;
       function paint(data) {
         const daily = data.daily;
         const idx = (daily && Array.isArray(daily.time) && targetIso) ? daily.time.indexOf(targetIso) : -1;
-        const iconWrap = cardEl.querySelector('i[data-lucide], svg');
+        const iconBox = document.getElementById('weather-icon-box');
+        const daysStrip = document.getElementById('home-weather-days');
         if (idx >= 0) {
           const info = wmoToInfo(daily.weather_code[idx]);
           const maxT = Math.round(daily.temperature_2m_max[idx]);
           const minT = Math.round(daily.temperature_2m_min[idx]);
           const pop = daily.precipitation_probability_max ? daily.precipitation_probability_max[idx] : null;
           badgeEl.textContent = `DAY${ui.selectedDay} 예보`;
-          badgeEl.className = 'rounded bg-[#E8F2EF] px-1.5 py-0.5 text-[10px] font-bold text-[#3C6A5E]';
+          badgeEl.className = 'rounded-full bg-[#E8F2EF] px-2 py-0.5 text-[10px] font-bold text-[#3C6A5E]';
           tempEl.textContent = `${maxT}°`;
           detailEl.textContent = `${info.label} · 최저 ${minT}° / 최고 ${maxT}°${pop !== null ? ` · 강수 ${pop}%` : ''}`;
-          if (iconWrap && iconWrap.parentElement) {
-            iconWrap.parentElement.innerHTML = `<i data-lucide="${info.icon}" class="h-5 w-5"></i>`;
-            if (window.lucide) lucide.createIcons();
-          }
+          if (iconBox) iconBox.innerHTML = `<i data-lucide="${info.icon}" class="h-9 w-9"></i>`;
         } else {
           const cur = data.current || {};
           const info = wmoToInfo(cur.weather_code);
@@ -3090,14 +3088,30 @@ ${text}`;
           const todayMax = daily && daily.temperature_2m_max ? Math.round(daily.temperature_2m_max[0]) : null;
           const todayMin = daily && daily.temperature_2m_min ? Math.round(daily.temperature_2m_min[0]) : null;
           badgeEl.textContent = targetIso ? '현재 날씨 · 예보 대기' : '현재 현지';
-          badgeEl.className = 'rounded bg-[#EBF1F8] px-1.5 py-0.5 text-[10px] font-bold text-[#3C6196]';
+          badgeEl.className = 'rounded-full bg-[#EBF1F8] px-2 py-0.5 text-[10px] font-bold text-[#3C6196]';
           tempEl.textContent = `${curT}°`;
-          detailEl.textContent = `${info.label}${todayMin !== null && todayMax !== null ? ` · 오늘 ${todayMin}°/${todayMax}°` : ''}`;
-          if (iconWrap && iconWrap.parentElement) {
-            iconWrap.parentElement.innerHTML = `<i data-lucide="${info.icon}" class="h-5 w-5"></i>`;
-            if (window.lucide) lucide.createIcons();
-          }
+          detailEl.textContent = `${info.label}${todayMin !== null && todayMax !== null ? ` · 오늘 ${todayMin}° / ${todayMax}°` : ''}`;
+          if (iconBox) iconBox.innerHTML = `<i data-lucide="${info.icon}" class="h-9 w-9"></i>`;
         }
+        if (daysStrip && daily && Array.isArray(daily.time)) {
+          const sliceLen = Math.min(5, daily.time.length);
+          const items = [];
+          for (let i = 0; i < sliceLen; i++) {
+            const dInfo = wmoToInfo(daily.weather_code[i]);
+            const dStr = daily.time[i].slice(5).replace('-', '/');
+            const hi = Math.round(daily.temperature_2m_max[i]);
+            const lo = Math.round(daily.temperature_2m_min[i]);
+            const pop = daily.precipitation_probability_max ? daily.precipitation_probability_max[i] : null;
+            items.push(`<div class="flex min-w-[64px] flex-1 flex-col items-center rounded-xl bg-white/85 px-2 py-2 text-center border border-[#E8DFD3]/70">
+              <span class="text-[10px] font-bold text-[#7C7065]">${dStr}</span>
+              <i data-lucide="${dInfo.icon}" class="my-1 h-4 w-4 text-[#4A6FA5]"></i>
+              <span class="text-[11px] font-extrabold text-[#2C2621]">${hi}°<span class="font-semibold text-[#8C7E71]">/${lo}°</span></span>
+              ${pop !== null ? `<span class="text-[9px] font-semibold text-[#4A6FA5]">강수 ${pop}%</span>` : ''}
+            </div>`);
+          }
+          daysStrip.innerHTML = items.join('');
+        }
+        if (window.lucide) lucide.createIcons();
       }
 
       if (!force && weatherCache[cacheKey] && Date.now() - weatherCache[cacheKey].ts < 15 * 60 * 1000) {
@@ -3135,10 +3149,8 @@ ${text}`;
       const localCurHome = state.trip.currency || 'JPY';
       const totalSpent = state.expenses.filter(e => getExpenseCurrency(e) === localCurHome).reduce((sum, e) => sum + getExpenseMyShare(e), 0);
       const totalSpentKRWHome = localCurHome === 'KRW' ? 0 : state.expenses.filter(e => getExpenseCurrency(e) === 'KRW').reduce((sum, e) => sum + getExpenseMyShare(e), 0);
-      const remainTodo = state.todos.filter(t => !t.done).length;
-      const remainShop = state.shopping.filter(s => !s.done).length;
-
       const dayLabel = getDayLabelDate(ui.selectedDay);
+
       const nextCardHtml = dayPlaces.length === 0
         ? `<div class="card p-4 text-center text-xs text-[#7C7065]">
             <p class="font-bold text-[#5C5148]">DAY${ui.selectedDay}에 아직 일정이 없어요.</p>
@@ -3154,15 +3166,13 @@ ${text}`;
                   <span class="inline-flex items-center gap-1 rounded-full bg-[#FBECE6] px-2.5 py-0.5 text-[10px] font-extrabold text-[#C25C3B]">다음 일정 · DAY${ui.selectedDay}</span>
                   ${nextPlace.time ? `<span class="text-xs font-extrabold text-[#2C2621]">${escapeHtml(nextPlace.time)}</span>` : `<span class="text-[10px] font-semibold text-[#8C7E71]">${escapeHtml(dayLabel)}</span>`}
                 </div>
-                <div class="flex items-start justify-between gap-2">
-                  <div class="min-w-0">
-                    <div class="flex items-center gap-1.5">
-                      <span class="rounded-md px-1.5 py-0.5 text-[10px] font-bold ${st.bg} ${st.text}">${escapeHtml(nextPlace.category)}</span>
-                      ${nextPlace.area ? `<span class="text-[10px] font-semibold text-[#7C7065]">${escapeHtml(nextPlace.area)}</span>` : ''}
-                    </div>
-                    <h3 class="mt-1 truncate text-base font-extrabold text-[#2C2621]">${escapeHtml(nextPlace.name)}</h3>
-                    ${nextPlace.memo ? `<p class="mt-0.5 line-clamp-1 text-[11px] text-[#7C7065]">${escapeHtml(nextPlace.memo)}</p>` : ''}
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5">
+                    <span class="rounded-md px-1.5 py-0.5 text-[10px] font-bold ${st.bg} ${st.text}">${escapeHtml(nextPlace.category)}</span>
+                    ${nextPlace.area ? `<span class="text-[10px] font-semibold text-[#7C7065]">${escapeHtml(nextPlace.area)}</span>` : ''}
                   </div>
+                  <h3 class="mt-1 truncate text-base font-extrabold text-[#2C2621]">${escapeHtml(nextPlace.name)}</h3>
+                  ${nextPlace.memo ? `<p class="mt-0.5 line-clamp-1 text-[11px] text-[#7C7065]">${escapeHtml(nextPlace.memo)}</p>` : ''}
                 </div>
                 <div class="flex items-center gap-2 pt-1">
                   <a href="${escapeHtml(mapHref)}" target="_blank" rel="noopener noreferrer" class="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-[#4A6FA5] px-3 py-2 text-xs font-bold text-white hover:opacity-90">
@@ -3182,38 +3192,64 @@ ${text}`;
             </div>`;
 
       el.innerHTML = `
-        <!-- Weather Widget -->
-        <div id="home-weather-card" class="card p-3.5">
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
-              <span class="flex h-8 w-8 items-center justify-center rounded-xl bg-[#EBF1F8] text-[#4A6FA5]"><i data-lucide="cloud-sun" class="h-4 w-4"></i></span>
-              <div>
-                <p id="home-weather-title" class="text-xs font-extrabold text-[#2C2621]">${escapeHtml(state.trip.destination || '여행지')} 날씨</p>
-                <p id="home-weather-sub" class="text-[11px] text-[#7C7065]">불러오는 중…</p>
+        <!-- 2x Larger Weather Widget -->
+        <div id="home-weather-card" class="rounded-3xl border border-[#D4E2F2] bg-gradient-to-br from-[#F4F8FD] to-[#EAF1FA] p-5 shadow-sm space-y-4">
+          <div class="flex items-start justify-between gap-2">
+            <div class="space-y-1">
+              <div class="flex items-center gap-2">
+                <span class="text-sm font-extrabold text-[#2C2621]">${escapeHtml(state.trip.destination || '여행지')} 날씨</span>
+                <span id="weather-badge" class="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-[#3C6196]">불러오는 중</span>
               </div>
+              <p id="weather-detail" class="text-xs font-semibold text-[#5C6E86]">예보 정보를 가져오고 있어요…</p>
             </div>
-            <button type="button" id="btn-refresh-weather" class="rounded-lg border border-[#E8DFD3] bg-[#FAF7F2] p-1.5 text-[#6D6257] hover:bg-[#F4EFE7]" title="날씨 새로고침">
-              <i data-lucide="refresh-cw" class="h-3.5 w-3.5"></i>
+            <button type="button" id="btn-refresh-weather" class="rounded-xl border border-[#D4E2F2] bg-white p-2 text-[#4A6FA5] hover:bg-[#F4F8FD]" title="날씨 새로고침">
+              <i data-lucide="refresh-cw" class="h-4 w-4"></i>
             </button>
           </div>
-          <div id="home-weather-days" class="mt-2.5 flex gap-1.5 overflow-x-auto pb-0.5"></div>
+          <div class="flex items-center gap-4">
+            <span id="weather-icon-box" class="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-white text-[#4A6FA5] shadow-sm">
+              <i data-lucide="cloud-sun" class="h-9 w-9"></i>
+            </span>
+            <div id="weather-temp" class="text-5xl font-extrabold tracking-tight text-[#2C2621]">--°</div>
+          </div>
+          <div id="home-weather-days" class="flex gap-2 overflow-x-auto pb-0.5"></div>
         </div>
 
-        <!-- 2 Summary Chips (No Progress Bar) -->
-        <div class="grid grid-cols-2 gap-2.5">
-          <button type="button" data-go-tab="todos" class="card p-3.5 text-left transition hover:border-[#D97757]/50">
-            <p class="text-[11px] font-semibold text-[#7C7065]">남은 할 일 · 쇼핑</p>
-            <p class="mt-1 text-lg font-extrabold text-[#2C2621]">${remainTodo + remainShop}<span class="ml-0.5 text-xs font-bold text-[#7C7065]">개</span></p>
-            <p class="mt-0.5 text-[10px] text-[#8C7E71]">할 일 ${remainTodo} · 쇼핑 ${remainShop}</p>
+        <!-- Single Full-Width Expense Summary Card -->
+        <button type="button" data-go-tab="expenses" class="card flex w-full items-center justify-between p-4 text-left transition hover:border-[#4F7A6E]/50">
+          <div>
+            <p class="text-[11px] font-semibold text-[#7C7065]">이번 여행 지출 (내 몫)</p>
+            <div class="mt-0.5 flex flex-wrap items-baseline gap-2">
+              <p class="text-2xl font-extrabold text-[#2C2621]">${formatMoney(totalSpent)}</p>
+              ${totalSpentKRWHome > 0 ? `<span class="text-xs font-bold text-[#4F7A6E]">+ ₩${Math.round(totalSpentKRWHome).toLocaleString('ko-KR')}</span>` : ''}
+            </div>
+          </div>
+          <span class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#F2F8F6] text-[#4F7A6E]">
+            <i data-lucide="chevron-right" class="h-5 w-5"></i>
+          </span>
+        </button>
+
+        <!-- 4 Quick-Launch Buttons (Replaced '더보기' tab) -->
+        <div class="grid grid-cols-4 gap-2">
+          <button type="button" id="home-quick-voucher" class="card flex flex-col items-center justify-center gap-1.5 px-1.5 py-3 text-center transition hover:border-[#D97757]/50">
+            <span class="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#FDF5E6] text-[#A6701A]"><i data-lucide="ticket" class="h-5 w-5"></i></span>
+            <span class="text-[11px] font-extrabold text-[#2C2621]">티켓/QR</span>
           </button>
-          <button type="button" data-go-tab="expenses" class="card p-3.5 text-left transition hover:border-[#4F7A6E]/50">
-            <p class="text-[11px] font-semibold text-[#7C7065]">지출 (내 몫)</p>
-            <p class="mt-1 truncate text-lg font-extrabold text-[#2C2621]">${formatMoney(totalSpent)}</p>
-            ${totalSpentKRWHome > 0 ? `<p class="mt-0.5 truncate text-[10px] text-[#4F7A6E]">+ ₩${Math.round(totalSpentKRWHome).toLocaleString('ko-KR')}</p>` : `<p class="mt-0.5 text-[10px] text-[#8C7E71]">누르면 통계 보기</p>`}
+          <button type="button" id="home-quick-phrase" class="card flex flex-col items-center justify-center gap-1.5 px-1.5 py-3 text-center transition hover:border-[#D97757]/50">
+            <span class="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#EBF1F8] text-[#4A6FA5]"><i data-lucide="languages" class="h-5 w-5"></i></span>
+            <span class="text-[11px] font-extrabold text-[#2C2621]">큰 글씨</span>
+          </button>
+          <button type="button" id="home-quick-menu" class="card flex flex-col items-center justify-center gap-1.5 px-1.5 py-3 text-center transition hover:border-[#D97757]/50">
+            <span class="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#FBECE6] text-[#C25C3B]"><i data-lucide="utensils" class="h-5 w-5"></i></span>
+            <span class="text-[11px] font-extrabold text-[#2C2621]">메뉴판 번역</span>
+          </button>
+          <button type="button" id="home-quick-cart" class="card flex flex-col items-center justify-center gap-1.5 px-1.5 py-3 text-center transition hover:border-[#D97757]/50">
+            <span class="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#F2F8F6] text-[#2F5E52]"><i data-lucide="shopping-cart" class="h-5 w-5"></i></span>
+            <span class="text-[11px] font-extrabold text-[#2C2621]">장바구니</span>
           </button>
         </div>
 
-        <!-- Next Stop Card (Only 1 Stop, Zero Duplication with Schedule) -->
+        <!-- Next Stop Card (Only 1 Stop) -->
         ${nextCardHtml}
 
         <!-- Direct Jump to Schedule Tab -->
@@ -3248,6 +3284,10 @@ ${text}`;
       el.querySelectorAll('[data-go-tab]').forEach(btn => {
         btn.addEventListener('click', () => switchTab(btn.dataset.goTab));
       });
+      el.querySelector('#home-quick-voucher')?.addEventListener('click', openVoucherDrawerModal);
+      el.querySelector('#home-quick-phrase')?.addEventListener('click', openPhraseTranslatorModal);
+      el.querySelector('#home-quick-menu')?.addEventListener('click', openMenuAnalyzerModal);
+      el.querySelector('#home-quick-cart')?.addEventListener('click', openMartCartModal);
       el.querySelector('#home-next-done-btn')?.addEventListener('click', (e) => {
         const pid = e.currentTarget.dataset.placeId;
         const raw = state.places.find(x => x.id === pid);
@@ -6145,7 +6185,7 @@ ${text}`;
       const t = state.trip;
       openModal(`
         <div class="mb-4 flex items-center justify-between">
-          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v44</span></h3>
+          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v45</span></h3>
           <button type="button" id="m-close" class="text-[#7C7065]"><i data-lucide="x" class="h-5 w-5"></i></button>
         </div>
         <form id="m-set-form" class="space-y-3 text-xs">
@@ -6195,7 +6235,7 @@ ${text}`;
             <div>
               <label class="mb-1 block text-[11px] font-bold text-[#5C5148]">Gemini API 키</label>
               <input name="geminiKey" type="password" value="${escapeHtml(getGeminiApiKey())}" placeholder="AQ..." autocomplete="off" class="w-full rounded-xl border border-[#E8DFD3] bg-white px-3 py-2 text-xs outline-none" />
-              <p class="mt-1 text-[10px] text-[#7C7065]">Google AI Studio의 AQ. 시작 키 전체를 붙여넣어 주세요. (v44: 홈 단순화 · 추천 동선 제거 · 하루 중복 방문 추가)</p>
+              <p class="mt-1 text-[10px] text-[#7C7065]">Google AI Studio의 AQ. 시작 키 전체를 붙여넣어 주세요. (v45: 더보기→장소 탭 · 대형 날씨 · 홈 퀵 실행 4종)</p>
             </div>
             <div>
               <label class="mb-1 block text-[11px] font-bold text-[#5C5148]">내 식성 / 알레르기 조건 (메뉴판 분석용)</label>
