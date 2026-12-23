@@ -3567,23 +3567,14 @@ ${text}`;
                     </button>
                     <input type="checkbox" data-sch-done="${p.id}" ${p.done ? 'checked' : ''} class="mt-1 h-4 w-4 cursor-pointer accent-[#4F7A6E]" />
                     <div class="min-w-0 flex-1">
-                      <div class="flex flex-wrap items-center justify-between gap-2">
-                        <div class="flex items-center gap-1.5">
-                          <input type="time" data-sch-time="${p.id}" value="${escapeHtml(p.time || '')}" class="rounded-lg border border-[#E8DFD3] bg-[#FAF7F2] px-2 py-0.5 text-xs font-bold text-[#D97757] outline-none" />
-                          <span class="rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${st.bg} ${st.text}">${escapeHtml(p.category)}</span>
+                      <div class="flex flex-nowrap items-center justify-between gap-1.5">
+                        <div class="flex min-w-0 items-center gap-1">
+                          <input type="time" data-sch-time="${p.id}" value="${escapeHtml(p.time || '')}" class="w-[96px] shrink-0 rounded-lg border border-[#E8DFD3] bg-[#FAF7F2] px-1.5 py-0.5 text-[11px] font-bold text-[#D97757] outline-none" />
+                          <span class="shrink-0 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${st.bg} ${st.text}">${escapeHtml(p.category)}</span>
                         </div>
-                        <div class="flex items-center gap-1">
-                          <button type="button" data-sch-expense="${p.id}" title="이 장소 지출 입력" class="flex h-7 items-center gap-0.5 rounded-lg bg-[#FBECE6] px-2 text-[10px] font-bold text-[#C25C3B] hover:opacity-80">
-                            <i data-lucide="wallet" class="h-3 w-3"></i><span>지출</span>
-                          </button>
-                          <a href="${escapeHtml(mapHref)}" target="_blank" rel="noopener noreferrer" title="구글맵 열기" class="flex h-7 w-7 items-center justify-center rounded-lg bg-[#EBF1F8] text-[#4A6FA5]">
-                            <i data-lucide="map-pin" class="h-3.5 w-3.5"></i>
-                          </a>
+                        <div class="flex shrink-0 items-center gap-1">
                           <button type="button" data-sch-dup="${p.id}" title="같은 날에 한 번 더 넣기" class="flex h-7 w-7 items-center justify-center rounded-lg bg-[#F2F6FC] text-[#4A6FA5]">
                             <i data-lucide="copy-plus" class="h-3.5 w-3.5"></i>
-                          </button>
-                          <button type="button" data-sch-edit="${p.id}" title="수정" class="flex h-7 w-7 items-center justify-center rounded-lg bg-[#F4EFE7] text-[#6D6257]">
-                            <i data-lucide="pencil" class="h-3.5 w-3.5"></i>
                           </button>
                           <button type="button" data-sch-to-backup="${p.id}" title="예비 후보(플랜 B)로 이동" class="flex h-7 w-7 items-center justify-center rounded-lg bg-[#F4EFE7] text-[#5C5148]">
                             <i data-lucide="bookmark" class="h-3.5 w-3.5"></i>
@@ -3595,6 +3586,17 @@ ${text}`;
                       </div>
                       <p class="mt-1.5 text-sm font-extrabold ${p.done ? 'line-through text-[#9A8E82]' : 'text-[#2C2621]'}">${escapeHtml(p.name)}</p>
                       ${p.memo ? `<p class="mt-0.5 text-xs text-[#7C7065]">${escapeHtml(p.memo)}</p>` : ''}
+                      <div class="mt-2 flex items-center gap-1.5">
+                        <button type="button" data-sch-expense="${p.id}" title="이 장소 지출 입력" class="flex h-7 items-center gap-1 rounded-lg bg-[#FBECE6] px-2.5 text-[11px] font-bold text-[#C25C3B] hover:opacity-80">
+                          <i data-lucide="wallet" class="h-3 w-3"></i><span>지출</span>
+                        </button>
+                        <a href="${escapeHtml(mapHref)}" target="_blank" rel="noopener noreferrer" title="구글맵 열기" class="flex h-7 items-center gap-1 rounded-lg bg-[#EBF1F8] px-2.5 text-[11px] font-bold text-[#4A6FA5]">
+                          <i data-lucide="map-pin" class="h-3 w-3"></i><span>지도</span>
+                        </a>
+                        <button type="button" data-sch-edit="${p.id}" title="수정" class="flex h-7 items-center gap-1 rounded-lg bg-[#F4EFE7] px-2.5 text-[11px] font-bold text-[#6D6257]">
+                          <i data-lucide="pencil" class="h-3 w-3"></i><span>수정</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -6185,7 +6187,7 @@ ${text}`;
       const t = state.trip;
       openModal(`
         <div class="mb-4 flex items-center justify-between">
-          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v45</span></h3>
+          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v46</span></h3>
           <button type="button" id="m-close" class="text-[#7C7065]"><i data-lucide="x" class="h-5 w-5"></i></button>
         </div>
         <form id="m-set-form" class="space-y-3 text-xs">
@@ -6235,7 +6237,7 @@ ${text}`;
             <div>
               <label class="mb-1 block text-[11px] font-bold text-[#5C5148]">Gemini API 키</label>
               <input name="geminiKey" type="password" value="${escapeHtml(getGeminiApiKey())}" placeholder="AQ..." autocomplete="off" class="w-full rounded-xl border border-[#E8DFD3] bg-white px-3 py-2 text-xs outline-none" />
-              <p class="mt-1 text-[10px] text-[#7C7065]">Google AI Studio의 AQ. 시작 키 전체를 붙여넣어 주세요. (v45: 더보기→장소 탭 · 대형 날씨 · 홈 퀵 실행 4종)</p>
+              <p class="mt-1 text-[10px] text-[#7C7065]">Google AI Studio의 AQ. 시작 키 전체를 붙여넣어 주세요. (v46: 일정 카드 상단 우측 버튼 배치 정리)</p>
             </div>
             <div>
               <label class="mb-1 block text-[11px] font-bold text-[#5C5148]">내 식성 / 알레르기 조건 (메뉴판 분석용)</label>
