@@ -5417,7 +5417,7 @@ ${text}`;
               </div>
             </div>
             <div id="m-exp-scan-status" class="mt-2 hidden rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#5C5148] break-all"></div>
-            <div id="m-exp-split-box" class="mt-2 hidden rounded-xl border border-[#D4DFEE] bg-white p-2.5"></div>
+            <div id="m-exp-receipt-split-box" class="mt-2 hidden rounded-xl border border-[#D4DFEE] bg-white p-2.5"></div>
           </div>` : ''}
           <div>
             <label class="mb-1 block font-bold text-[#5C5148]">내용 *</label>
@@ -5676,7 +5676,7 @@ ${text}`;
             scanStatusEl.className = 'mt-2 rounded-lg bg-[#F2F8F6] px-2.5 py-1.5 text-[11px] font-bold text-[#2F5E52]';
             scanStatusEl.textContent = '자동 입력 완료! 금액과 항목을 확인 후 저장해 주세요.';
           }
-          const splitBox = document.getElementById('m-exp-split-box');
+          const splitBox = document.getElementById('m-exp-receipt-split-box');
           const rawItems = Array.isArray(parsed.items)
             ? parsed.items.map(it => ({
                 name: String(it?.name || it?.originalName || '').trim(),
@@ -6349,7 +6349,7 @@ ${text}`;
       const t = state.trip;
       openModal(`
         <div class="mb-4 flex items-center justify-between">
-          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v42</span></h3>
+          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v43</span></h3>
           <button type="button" id="m-close" class="text-[#7C7065]"><i data-lucide="x" class="h-5 w-5"></i></button>
         </div>
         <form id="m-set-form" class="space-y-3 text-xs">
@@ -6399,7 +6399,7 @@ ${text}`;
             <div>
               <label class="mb-1 block text-[11px] font-bold text-[#5C5148]">Gemini API 키</label>
               <input name="geminiKey" type="password" value="${escapeHtml(getGeminiApiKey())}" placeholder="AQ..." autocomplete="off" class="w-full rounded-xl border border-[#E8DFD3] bg-white px-3 py-2 text-xs outline-none" />
-              <p class="mt-1 text-[10px] text-[#7C7065]">Google AI Studio의 AQ. 시작 키 전체를 붙여넣어 주세요. (v42: 일정 추천 동선 자동 정리 추가)</p>
+              <p class="mt-1 text-[10px] text-[#7C7065]">Google AI Studio의 AQ. 시작 키 전체를 붙여넣어 주세요. (v43: 숙박 박수 자동 분할 표시 오류 수정)</p>
             </div>
             <div>
               <label class="mb-1 block text-[11px] font-bold text-[#5C5148]">내 식성 / 알레르기 조건 (메뉴판 분석용)</label>
