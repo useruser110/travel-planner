@@ -317,9 +317,238 @@
       return null;
     }
 
+    let homeMapMode = 'auto'; // 'city' | 'all' | 'auto'
+    let fullMapInstance = null;
+
+    function haversineKm(lat1, lon1, lat2, lon2) {
+      const R = 6371;
+      const dLat = (lat2 - lat1) * Math.PI / 180;
+      const dLon = (lon2 - lon1) * Math.PI / 180;
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function shortPlaceLabel(name, maxLen = 10) {
+      const clean = String(name || '').trim();
+      return clean.length > maxLen ? clean.slice(0, maxLen) + '…' : clean;
+    }
+
+    function getMapRouteStyle(transport) {
+      const tr = transport || '도보';
+      if (tr === '비행기') return null;
+      if (tr === '도보') return { color: '#4A6FA5', weight: 3, dashArray: '5,6', opacity: 0.9, label: '도보' };
+      if (tr === '택시' || tr === '직접운전') return { color: '#D97757', weight: 3.5, dashArray: null, opacity: 0.9, label: tr };
+      return { color: '#4F7A6E', weight: 3.5, dashArray: null, opacity: 0.92, label: tr };
+    }
+
+    function getDayGoogleMapsUrl(resolved) {
+      if (!resolved || resolved.length === 0) return '';
+      if (resolved.length === 1) {
+        return resolved[0].place.mapUrl || `https://www.google.com/maps/search/?api=1&query=${resolved[0].lat},${resolved[0].lon}`;
+      }
+      const pts = resolved.slice(0, 10);
+      const origin = `${pts[0].lat},${pts[0].lon}`;
+      const destination = `${pts[pts.length - 1].lat},${pts[pts.length - 1].lon}`;
+      const waypoints = pts.slice(1, -1).map(p => `${p.lat},${p.lon}`).join('|');
+      let url = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}&travelmode=transit`;
+      if (waypoints) url += `&waypoints=${encodeURIComponent(waypoints)}`;
+      return url;
+    }
+
+    function splitCityBounds(resolved) {
+      const allBounds = resolved.map(r => [r.lat, r.lon]);
+      if (resolved.length < 3) return { cityBounds: allBounds, allBounds, hasOutlier: false };
+      const lats = resolved.map(r => r.lat).sort((a, b) => a - b);
+      const lons = resolved.map(r => r.lon).sort((a, b) => a - b);
+      const midLat = lats[Math.floor(lats.length / 2)];
+      const midLon = lons[Math.floor(lons.length / 2)];
+      const cityPts = resolved.filter(r => haversineKm(midLat, midLon, r.lat, r.lon) <= 15);
+      const hasOutlier = cityPts.length >= 2 && cityPts.length < resolved.length;
+      return {
+        cityBounds: hasOutlier ? cityPts.map(r => [r.lat, r.lon]) : allBounds,
+        allBounds,
+        hasOutlier
+      };
+    }
+
+    function buildInteractiveRouteMap(containerEl, resolved, opts = {}) {
+      const map = L.map(containerEl, { zoomControl: true, attributionControl: false });
+      L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+        subdomains: 'abcd',
+        maxZoom: 19
+      }).addTo(map);
+
+      const showLabels = opts.showLabels !== undefined ? opts.showLabels : (resolved.length <= 7);
+      const markers = new Map();
+      const createPinHtml = (item, active) => {
+        const done = !!item.place.done;
+        const bg = active ? '#2C2621' : (done ? '#8E9AA0' : '#D97757');
+        const scale = active ? 'transform:scale(1.16);' : '';
+        const text = done ? '✓' : item.idx;
+        const labelHtml = showLabels
+          ? `<div style="margin-top:2px;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:rgba(255,255,255,0.95);color:${done ? '#7C858A' : '#2C2621'};font-size:10px;font-weight:700;padding:1px 6px;border-radius:9999px;border:1px solid ${active ? '#2C2621' : '#E2D8CA'};box-shadow:0 1px 4px rgba(0,0,0,0.12);">${escapeHtml(shortPlaceLabel(item.place.name, opts.maxLabelLen || 10))}</div>`
+          : '';
+        return `<div style="display:flex;flex-direction:column;align-items:center;pointer-events:auto;">
+          <div style="width:24px;height:24px;border-radius:9999px;background:${bg};color:#fff;font-weight:800;font-size:11px;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.22);${scale}transition:transform 0.15s;">${text}</div>
+          ${labelHtml}
+        </div>`;
+      };
+
+      let activeIdx = null;
+      const setActive = (targetIdx, pan = true) => {
+        if (activeIdx !== null && markers.has(activeIdx)) {
+          const prev = markers.get(activeIdx);
+          prev.marker.setIcon(L.divIcon({
+            className: '',
+            html: createPinHtml(prev.item, false),
+            iconSize: [100, showLabels ? 44 : 26],
+            iconAnchor: [50, 12]
+          }));
+        }
+        activeIdx = targetIdx;
+        const cur = markers.get(targetIdx);
+        if (!cur) return;
+        cur.marker.setIcon(L.divIcon({
+          className: '',
+          html: createPinHtml(cur.item, true),
+          iconSize: [100, showLabels ? 44 : 26],
+          iconAnchor: [50, 12]
+        }));
+        cur.marker.setZIndexOffset(1000);
+        if (pan) {
+          map.setView([cur.item.lat, cur.item.lon], Math.max(map.getZoom(), opts.focusZoom || 14), { animate: true });
+          cur.marker.openPopup();
+        }
+        if (typeof opts.onSelect === 'function') opts.onSelect(targetIdx);
+      };
+
+      resolved.forEach(item => {
+        const icon = L.divIcon({
+          className: '',
+          html: createPinHtml(item, false),
+          iconSize: [100, showLabels ? 44 : 26],
+          iconAnchor: [50, 12]
+        });
+        const marker = L.marker([item.lat, item.lon], { icon })
+          .addTo(map)
+          .bindPopup(`<div style="font-size:12px;line-height:1.35;"><b>${item.idx}. ${escapeHtml(item.place.name)}</b>${item.place.time ? `<div style="color:#7C7065;font-size:11px;margin-top:2px;">${escapeHtml(item.place.time)}${item.place.done ? ' · 완료' : ''}</div>` : (item.place.done ? `<div style="color:#7C858A;font-size:11px;margin-top:2px;">완료됨</div>` : '')}</div>`, { offset: [0, -8] });
+        marker.on('click', () => setActive(item.idx, false));
+        markers.set(item.idx, { marker, item });
+      });
+
+      // Draw transport-styled lines + midpoint directional arrows
+      for (let i = 0; i < resolved.length - 1; i++) {
+        const a = resolved[i];
+        const b = resolved[i + 1];
+        const style = getMapRouteStyle(a.place.transportToNext);
+        if (!style) continue;
+        L.polyline([[a.lat, a.lon], [b.lat, b.lon]], {
+          color: style.color,
+          weight: style.weight,
+          dashArray: style.dashArray || undefined,
+          opacity: style.opacity
+        }).addTo(map);
+
+        const distKm = haversineKm(a.lat, a.lon, b.lat, b.lon);
+        if (distKm >= 0.25) {
+          const midLat = (a.lat + b.lat) / 2;
+          const midLon = (a.lon + b.lon) / 2;
+          const angle = Math.atan2(b.lon - a.lon, b.lat - a.lat) * (180 / Math.PI);
+          const arrowIcon = L.divIcon({
+            className: '',
+            html: `<div style="width:16px;height:16px;display:flex;align-items:center;justify-content:center;transform:rotate(${angle - 90}deg);filter:drop-shadow(0 1px 2px rgba(255,255,255,0.95));"><svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M2 2L9 6L2 10" stroke="${style.color}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>`,
+            iconSize: [16, 16],
+            iconAnchor: [8, 8]
+          });
+          L.marker([midLat, midLon], { icon: arrowIcon, interactive: false }).addTo(map);
+        }
+      }
+
+      const { cityBounds, allBounds, hasOutlier } = splitCityBounds(resolved);
+      const fit = (useMode) => {
+        map.invalidateSize();
+        const target = (hasOutlier && useMode === 'city') ? cityBounds : allBounds;
+        if (target.length === 1) {
+          map.setView(target[0], 13);
+        } else {
+          map.fitBounds(target, { padding: opts.padding || [38, 38], maxZoom: opts.maxZoom || 14 });
+        }
+      };
+
+      return { map, setActive, fit, hasOutlier };
+    }
+
+    function openFullMapModal(resolved) {
+      if (!resolved || resolved.length === 0 || !window.L) return;
+      const gUrl = getDayGoogleMapsUrl(resolved);
+      const { hasOutlier } = splitCityBounds(resolved);
+      let mode = (homeMapMode === 'auto' && hasOutlier) ? 'city' : (homeMapMode === 'auto' ? 'all' : homeMapMode);
+
+      const chipsHtml = resolved.map(item => `
+        <button type="button" data-full-chip="${item.idx}" class="shrink-0 inline-flex items-center gap-1 rounded-full border border-[#E8DFD3] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#2C2621] transition">
+          <span class="inline-flex h-4 w-4 items-center justify-center rounded-full ${item.place.done ? 'bg-[#8E9AA0]' : 'bg-[#D97757]'} text-[9px] font-extrabold text-white">${item.place.done ? '✓' : item.idx}</span>
+          <span class="max-w-[110px] truncate">${escapeHtml(item.place.name)}</span>
+        </button>
+      `).join('');
+
+      openModal(`
+        <div class="flex h-[82vh] flex-col">
+          <div class="flex items-center justify-between gap-2 pb-2.5">
+            <div class="min-w-0">
+              <h3 class="text-sm font-extrabold text-[#2C2621]">DAY${ui.selectedDay} 동선 크게 보기</h3>
+              <p class="text-[10px] text-[#7C7065]">도보=점선 · 대중교통=초록 실선 · 차량=주황 실선</p>
+            </div>
+            <div class="flex shrink-0 items-center gap-1.5">
+              ${hasOutlier ? `<button type="button" id="full-map-scope-btn" class="rounded-lg border border-[#E8DFD3] bg-[#FAF7F2] px-2 py-1 text-[10px] font-bold text-[#5C5148]">${mode === 'city' ? '전체 보기' : '시내 확대'}</button>` : ''}
+              ${gUrl ? `<a href="${escapeHtml(gUrl)}" target="_blank" rel="noopener" class="rounded-lg bg-[#4A6FA5] px-2 py-1 text-[10px] font-bold text-white">구글맵 ↗</a>` : ''}
+              <button type="button" id="m-close" class="rounded-lg p-1 text-[#7C7065] hover:bg-[#F4EFE7]"><i data-lucide="x" class="h-5 w-5"></i></button>
+            </div>
+          </div>
+          <div id="full-day-map" class="min-h-0 flex-1 w-full overflow-hidden rounded-2xl border border-[#E8DFD3] bg-[#F4F1EC]"></div>
+          <div class="mt-2.5 flex gap-1.5 overflow-x-auto pb-1">${chipsHtml}</div>
+        </div>
+      `);
+      document.getElementById('m-close')?.addEventListener('click', () => {
+        if (fullMapInstance) { fullMapInstance.remove(); fullMapInstance = null; }
+        closeModal();
+      });
+      const mapEl = document.getElementById('full-day-map');
+      if (!mapEl) return;
+      if (fullMapInstance) { fullMapInstance.remove(); fullMapInstance = null; }
+      const ctrl = buildInteractiveRouteMap(mapEl, resolved, {
+        showLabels: true,
+        maxLabelLen: 12,
+        padding: [42, 42],
+        maxZoom: 15,
+        focusZoom: 15,
+        onSelect: (idx) => {
+          document.querySelectorAll('[data-full-chip]').forEach(btn => {
+            const on = Number(btn.dataset.fullChip) === idx;
+            btn.className = `shrink-0 inline-flex items-center gap-1 rounded-full border px-2.5 py-1.5 text-[11px] font-bold transition ${on ? 'border-[#2C2621] bg-[#2C2621] text-white' : 'border-[#E8DFD3] bg-white text-[#2C2621]'}`;
+          });
+        }
+      });
+      fullMapInstance = ctrl.map;
+      ctrl.fit(mode);
+      setTimeout(() => ctrl.fit(mode), 180);
+
+      document.getElementById('full-map-scope-btn')?.addEventListener('click', (e) => {
+        mode = mode === 'city' ? 'all' : 'city';
+        e.currentTarget.textContent = mode === 'city' ? '전체 보기' : '시내 확대';
+        ctrl.fit(mode);
+      });
+      document.querySelectorAll('[data-full-chip]').forEach(btn => {
+        btn.addEventListener('click', () => ctrl.setActive(Number(btn.dataset.fullChip), true));
+      });
+    }
+
     async function renderHomeMiniMap() {
       const wrap = document.getElementById('home-mini-map');
       const note = document.getElementById('home-map-note');
+      const chipsWrap = document.getElementById('home-map-chips');
+      const scopeBtn = document.getElementById('home-map-scope-btn');
+      const fullBtn = document.getElementById('home-map-full-btn');
+      const gmapBtn = document.getElementById('home-map-gmap-btn');
       if (!wrap || !window.L) return;
       if (homeMapInstance) {
         homeMapInstance.remove();
@@ -328,6 +557,7 @@
       const dayPlaces = getDayPlaces(ui.selectedDay);
       if (dayPlaces.length === 0) {
         if (note) note.textContent = '이 날짜에 일정이 없어요.';
+        if (chipsWrap) chipsWrap.innerHTML = '';
         return;
       }
       const resolved = [];
@@ -337,50 +567,72 @@
       }
       if (!document.getElementById('home-mini-map')) return;
       if (resolved.length === 0) {
-        if (note) note.textContent = '좌표를 찾지 못했어요. 지도 핀으로 이동하려면 각 장소의 구글맵 버튼을 눌러주세요.';
+        if (note) note.textContent = '좌표를 찾지 못했어요. 각 장소의 구글맵 버튼을 눌러주세요.';
+        if (chipsWrap) chipsWrap.innerHTML = '';
         return;
       }
-      homeMapInstance = L.map(wrap, { zoomControl: true, attributionControl: false });
-      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18 }).addTo(homeMapInstance);
 
-      const bounds = [];
-      resolved.forEach(item => {
-        bounds.push([item.lat, item.lon]);
-        const markerIcon = L.divIcon({
-          className: '',
-          html: `<div style="width:24px;height:24px;border-radius:9999px;background:#D97757;color:#fff;font-weight:800;font-size:11px;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.22);">${item.idx}</div>`,
-          iconSize: [24, 24],
-          iconAnchor: [12, 12]
-        });
-        L.marker([item.lat, item.lon], { icon: markerIcon })
-          .addTo(homeMapInstance)
-          .bindPopup(`<b>${item.idx}. ${escapeHtml(item.place.name)}</b>`);
-      });
+      const { hasOutlier } = splitCityBounds(resolved);
+      const effectiveMode = (homeMapMode === 'auto') ? (hasOutlier ? 'city' : 'all') : homeMapMode;
 
-      // Draw dashed route lines between consecutive resolved places, SKIPPING airplane segments!
-      for (let i = 0; i < resolved.length - 1; i++) {
-        const a = resolved[i];
-        const b = resolved[i + 1];
-        if ((a.place.transportToNext || '') === '비행기') continue;
-        L.polyline([[a.lat, a.lon], [b.lat, b.lon]], {
-          color: '#4A6FA5',
-          weight: 3,
-          dashArray: '6,6',
-          opacity: 0.85
-        }).addTo(homeMapInstance);
-      }
-      const applyFit = () => {
-        if (!homeMapInstance) return;
-        homeMapInstance.invalidateSize();
-        if (bounds.length === 1) {
-          homeMapInstance.setView(bounds[0], 12);
-        } else {
-          homeMapInstance.fitBounds(bounds, { padding: [46, 46], maxZoom: 13 });
+      const ctrl = buildInteractiveRouteMap(wrap, resolved, {
+        showLabels: resolved.length <= 6,
+        maxLabelLen: 8,
+        padding: [36, 36],
+        maxZoom: 14,
+        focusZoom: 14,
+        onSelect: (idx) => {
+          if (!chipsWrap) return;
+          chipsWrap.querySelectorAll('[data-home-chip]').forEach(btn => {
+            const on = Number(btn.dataset.homeChip) === idx;
+            btn.className = `shrink-0 inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-bold transition ${on ? 'border-[#2C2621] bg-[#2C2621] text-white' : 'border-[#E8DFD3] bg-white text-[#2C2621]'}`;
+          });
         }
-      };
-      applyFit();
-      setTimeout(applyFit, 150);
-      if (note) note.textContent = `DAY${ui.selectedDay} · ${resolved.length}/${dayPlaces.length}곳 표시 (비행기 구간 제외)`;
+      });
+      homeMapInstance = ctrl.map;
+      ctrl.fit(effectiveMode);
+      setTimeout(() => ctrl.fit(effectiveMode), 160);
+
+      if (scopeBtn) {
+        if (hasOutlier) {
+          scopeBtn.classList.remove('hidden');
+          scopeBtn.textContent = effectiveMode === 'city' ? '전체 보기' : '시내 확대';
+          scopeBtn.onclick = () => {
+            homeMapMode = effectiveMode === 'city' ? 'all' : 'city';
+            scopeBtn.textContent = homeMapMode === 'city' ? '전체 보기' : '시내 확대';
+            ctrl.fit(homeMapMode);
+          };
+        } else {
+          scopeBtn.classList.add('hidden');
+        }
+      }
+      if (fullBtn) {
+        fullBtn.onclick = () => openFullMapModal(resolved);
+      }
+      if (gmapBtn) {
+        const gUrl = getDayGoogleMapsUrl(resolved);
+        if (gUrl) {
+          gmapBtn.href = gUrl;
+          gmapBtn.classList.remove('hidden');
+        } else {
+          gmapBtn.classList.add('hidden');
+        }
+      }
+      if (chipsWrap) {
+        chipsWrap.innerHTML = resolved.map(item => `
+          <button type="button" data-home-chip="${item.idx}" class="shrink-0 inline-flex items-center gap-1 rounded-full border border-[#E8DFD3] bg-white px-2.5 py-1 text-[10px] font-bold text-[#2C2621] transition">
+            <span class="inline-flex h-4 w-4 items-center justify-center rounded-full ${item.place.done ? 'bg-[#8E9AA0]' : 'bg-[#D97757]'} text-[9px] font-extrabold text-white">${item.place.done ? '✓' : item.idx}</span>
+            <span class="max-w-[92px] truncate">${escapeHtml(item.place.name)}</span>
+          </button>
+        `).join('');
+        chipsWrap.querySelectorAll('[data-home-chip]').forEach(btn => {
+          btn.addEventListener('click', () => ctrl.setActive(Number(btn.dataset.homeChip), true));
+        });
+      }
+      if (note) {
+        const scopeLabel = hasOutlier ? (effectiveMode === 'city' ? ' · 시내 확대' : ' · 전체') : '';
+        note.textContent = `${resolved.length}/${dayPlaces.length}곳${scopeLabel}`;
+      }
     }
 
     function defaultSampleData() {
@@ -3013,12 +3265,20 @@ ${text}`;
           ${dayPlaces.length > 0 ? `
           <div class="border-b border-[#EAE1D5] bg-[#FAF7F2] px-4 py-3">
             <div class="mb-2 flex items-center justify-between gap-2">
-              <span class="inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 text-xs font-bold text-[#2C2621]">
-                <i data-lucide="map" class="h-3.5 w-3.5 text-[#4A6FA5]"></i>DAY${ui.selectedDay} 동선 지도
-              </span>
-              <span id="home-map-note" class="truncate text-right text-[10px] font-semibold text-[#7C7065]">동선을 불러오는 중…</span>
+              <div class="flex min-w-0 items-center gap-1.5">
+                <span class="inline-flex shrink-0 whitespace-nowrap items-center gap-1 text-xs font-bold text-[#2C2621]">
+                  <i data-lucide="map" class="h-3.5 w-3.5 text-[#4A6FA5]"></i>DAY${ui.selectedDay} 동선
+                </span>
+                <span id="home-map-note" class="truncate text-[10px] font-semibold text-[#7C7065]">불러오는 중…</span>
+              </div>
+              <div class="flex shrink-0 items-center gap-1">
+                <button type="button" id="home-map-scope-btn" class="hidden rounded-lg border border-[#E2D8CA] bg-white px-2 py-1 text-[10px] font-bold text-[#5C5148]">전체 보기</button>
+                <a id="home-map-gmap-btn" href="#" target="_blank" rel="noopener" class="hidden rounded-lg border border-[#D4DFEE] bg-[#F2F6FC] px-2 py-1 text-[10px] font-bold text-[#4A6FA5]">구글맵 ↗</a>
+                <button type="button" id="home-map-full-btn" class="rounded-lg bg-[#2C2621] px-2 py-1 text-[10px] font-bold text-white">크게 보기</button>
+              </div>
             </div>
-            <div id="home-mini-map" class="h-48 w-full overflow-hidden rounded-2xl border border-[#E8DFD3] bg-[#EAE1D5]/40"></div>
+            <div id="home-mini-map" class="h-52 w-full overflow-hidden rounded-2xl border border-[#E8DFD3] bg-[#F4F1EC]"></div>
+            <div id="home-map-chips" class="mt-2 flex gap-1.5 overflow-x-auto pb-0.5"></div>
           </div>` : ''}
 
           <div class="dot-grid p-4">
@@ -3059,6 +3319,7 @@ ${text}`;
       el.querySelectorAll('[data-home-day]').forEach(btn => {
         btn.addEventListener('click', () => {
           ui.selectedDay = Number(btn.dataset.homeDay);
+          homeMapMode = 'auto';
           renderHome();
           if (window.lucide) lucide.createIcons();
         });
@@ -5433,7 +5694,7 @@ ${text}`;
       const t = state.trip;
       openModal(`
         <div class="mb-4 flex items-center justify-between">
-          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v38</span></h3>
+          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v39</span></h3>
           <button type="button" id="m-close" class="text-[#7C7065]"><i data-lucide="x" class="h-5 w-5"></i></button>
         </div>
         <form id="m-set-form" class="space-y-3 text-xs">
@@ -5483,7 +5744,7 @@ ${text}`;
             <div>
               <label class="mb-1 block text-[11px] font-bold text-[#5C5148]">Gemini API 키</label>
               <input name="geminiKey" type="password" value="${escapeHtml(getGeminiApiKey())}" placeholder="AQ..." autocomplete="off" class="w-full rounded-xl border border-[#E8DFD3] bg-white px-3 py-2 text-xs outline-none" />
-              <p class="mt-1 text-[10px] text-[#7C7065]">Google AI Studio의 AQ. 시작 키 전체를 붙여넣어 주세요. (v38: 자동 스냅샷 · 손상 방지 안전장치 추가)</p>
+              <p class="mt-1 text-[10px] text-[#7C7065]">Google AI Studio의 AQ. 시작 키 전체를 붙여넣어 주세요. (v39: 홈 동선 지도 직관성 · 크게 보기 개선)</p>
             </div>
             <div>
               <label class="mb-1 block text-[11px] font-bold text-[#5C5148]">내 식성 / 알레르기 조건 (메뉴판 분석용)</label>
