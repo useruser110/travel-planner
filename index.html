@@ -3131,167 +3131,96 @@ ${text}`;
       const el = document.getElementById('view-home');
       const totalDays = Math.max(1, Number(state.trip.days) || 4);
       const dayPlaces = getDayPlaces(ui.selectedDay);
-      const doneToday = dayPlaces.filter(p => p.done).length;
+      const nextPlace = dayPlaces.find(p => !p.done) || null;
       const localCurHome = state.trip.currency || 'JPY';
-      const totalSpent = state.expenses.filter(e => getExpenseCurrency(e) === localCurHome).reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
-      const totalSpentKRWHome = localCurHome === 'KRW' ? 0 : state.expenses.filter(e => getExpenseCurrency(e) === 'KRW').reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
-      const budgetPct = state.trip.totalBudget > 0 ? Math.min(100, Math.round((totalSpent / state.trip.totalBudget) * 100)) : 0;
+      const totalSpent = state.expenses.filter(e => getExpenseCurrency(e) === localCurHome).reduce((sum, e) => sum + getExpenseMyShare(e), 0);
+      const totalSpentKRWHome = localCurHome === 'KRW' ? 0 : state.expenses.filter(e => getExpenseCurrency(e) === 'KRW').reduce((sum, e) => sum + getExpenseMyShare(e), 0);
       const remainTodo = state.todos.filter(t => !t.done).length;
-      const shopDone = state.shopping.filter(s => s.done).length;
-      const shopTotal = state.shopping.length;
+      const remainShop = state.shopping.filter(s => !s.done).length;
 
-      const times = dayPlaces.map(p => p.time).filter(Boolean).sort();
-      const timeRange = times.length >= 2 ? `${times[0]} – ${times[times.length - 1]}` : (times[0] || '시간 미정');
-      const totalWalkMin = dayPlaces.reduce((sum, p, idx) => {
-        if (idx === dayPlaces.length - 1) return sum;
-        return p.transportToNext === '도보' ? sum + 10 : sum;
-      }, 0);
-      const transportSet = [...new Set(dayPlaces.slice(0, -1).map(p => p.transportToNext || '도보'))];
-
-      const dayTabsHtml = Array.from({ length: totalDays }, (_, i) => {
-        const d = i + 1;
-        const active = d === ui.selectedDay;
-        return `<button type="button" data-home-day="${d}" class="shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold transition ${active ? 'bg-[#D97757] text-white shadow-sm' : 'bg-white border border-[#E8DFD3] text-[#6D6257] hover:bg-[#F4EFE7]'}">DAY${d}</button>`;
-      }).join('');
-
-      const dotsHtml = Array.from({ length: totalDays }, (_, i) => {
-        const d = i + 1;
-        const active = d === ui.selectedDay;
-        return `<button type="button" aria-label="DAY${d}" data-home-day="${d}" class="h-2 rounded-full transition-all ${active ? 'w-5 bg-[#D97757]' : 'w-2 bg-[#D9CFC2]'}"></button>`;
-      }).join('');
-
-      const routeHtml = dayPlaces.length === 0
-        ? `<div class="py-10 text-center text-sm text-[#7C7065]">
-            <p class="font-semibold text-[#5C5148]">DAY${ui.selectedDay}에 배정된 장소가 아직 없어요.</p>
-            <button type="button" data-go-tab="places" class="mt-3 rounded-full bg-[#D97757] px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:opacity-90">장소 탭에서 추가하기</button>
+      const dayLabel = getDayLabelDate(ui.selectedDay);
+      const nextCardHtml = dayPlaces.length === 0
+        ? `<div class="card p-4 text-center text-xs text-[#7C7065]">
+            <p class="font-bold text-[#5C5148]">DAY${ui.selectedDay}에 아직 일정이 없어요.</p>
+            <button type="button" data-go-tab="schedule" class="mt-2.5 rounded-full bg-[#D97757] px-4 py-1.5 text-xs font-bold text-white shadow-sm">일정 추가하러 가기</button>
            </div>`
-        : dayPlaces.map((p, idx) => {
-            const st = CAT_STYLE[p.category] || { bg: 'bg-[#F4EFE7]', text: 'text-[#5C5148]' };
-            const isLast = idx === dayPlaces.length - 1;
-            const tr = p.transportToNext || '도보';
-            const trIcon = TRANSPORT_ICON[tr] || 'footprints';
-            const mapHref = p.mapUrl || mapsSearchUrl(p.name, state.trip.destination);
-            return `
-              <div class="relative flex gap-3">
-                <div class="flex flex-col items-center">
-                  <div class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-extrabold ${p.done ? 'bg-[#4F7A6E] text-white' : 'bg-[#D97757] text-white'} shadow-sm">
-                    ${idx + 1}
-                  </div>
-                  ${isLast ? '' : `<div class="my-1 flex-1 border-l-2 border-dashed border-[#D3C7B8]"></div>`}
+        : nextPlace
+          ? (() => {
+              const st = CAT_STYLE[nextPlace.category] || { bg: 'bg-[#F4EFE7]', text: 'text-[#5C5148]' };
+              const mapHref = nextPlace.mapUrl || mapsSearchUrl(nextPlace.name, state.trip.destination);
+              return `
+              <div class="card border border-[#E8DFD3] bg-white p-4 space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="inline-flex items-center gap-1 rounded-full bg-[#FBECE6] px-2.5 py-0.5 text-[10px] font-extrabold text-[#C25C3B]">다음 일정 · DAY${ui.selectedDay}</span>
+                  ${nextPlace.time ? `<span class="text-xs font-extrabold text-[#2C2621]">${escapeHtml(nextPlace.time)}</span>` : `<span class="text-[10px] font-semibold text-[#8C7E71]">${escapeHtml(dayLabel)}</span>`}
                 </div>
-                <div class="min-w-0 flex-1 ${isLast ? '' : 'pb-3'}">
-                  <div class="flex items-start justify-between gap-2 rounded-2xl border border-[#EAE1D5] bg-white/95 px-3.5 py-2.5 shadow-sm">
-                    <div class="min-w-0">
-                      <div class="flex flex-wrap items-center gap-1.5">
-                        <span class="text-xs font-bold text-[#D97757]">${escapeHtml(p.time || '--:--')}</span>
-                        <span class="rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${st.bg} ${st.text}">${escapeHtml(p.category)}</span>
-                        ${p.done ? `<span class="rounded-md bg-[#E8F2EF] px-1.5 py-0.5 text-[10px] font-semibold text-[#4F7A6E]">완료</span>` : ''}
-                      </div>
-                      <p class="mt-0.5 truncate text-sm font-bold ${p.done ? 'line-through text-[#9A8E82]' : 'text-[#2C2621]'}">${escapeHtml(p.name)}</p>
-                      ${p.memo ? `<p class="mt-0.5 truncate text-xs text-[#7C7065]">${escapeHtml(p.memo)}</p>` : ''}
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                      <span class="rounded-md px-1.5 py-0.5 text-[10px] font-bold ${st.bg} ${st.text}">${escapeHtml(nextPlace.category)}</span>
+                      ${nextPlace.area ? `<span class="text-[10px] font-semibold text-[#7C7065]">${escapeHtml(nextPlace.area)}</span>` : ''}
                     </div>
-                    <a href="${escapeHtml(mapHref)}" target="_blank" rel="noopener noreferrer" title="구글맵 열기" class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#EBF1F8] text-[#4A6FA5] transition hover:opacity-80">
-                      <i data-lucide="external-link" class="h-3.5 w-3.5"></i>
-                    </a>
+                    <h3 class="mt-1 truncate text-base font-extrabold text-[#2C2621]">${escapeHtml(nextPlace.name)}</h3>
+                    ${nextPlace.memo ? `<p class="mt-0.5 line-clamp-1 text-[11px] text-[#7C7065]">${escapeHtml(nextPlace.memo)}</p>` : ''}
                   </div>
-                  ${isLast ? '' : `
-                    <div class="mt-1.5 flex items-center gap-1.5 pl-1 text-[11px] font-medium text-[#7C7065]">
-                      <i data-lucide="${trIcon}" class="h-3 w-3 text-[#4A6FA5]"></i>
-                      <span>${escapeHtml(tr)}</span>
-                      ${p.noteToNext ? `<span>· ${escapeHtml(p.noteToNext)}</span>` : ''}
-                    </div>
-                  `}
                 </div>
-              </div>
-            `;
-          }).join('');
+                <div class="flex items-center gap-2 pt-1">
+                  <a href="${escapeHtml(mapHref)}" target="_blank" rel="noopener noreferrer" class="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-[#4A6FA5] px-3 py-2 text-xs font-bold text-white hover:opacity-90">
+                    <i data-lucide="navigation" class="h-3.5 w-3.5"></i>경로 ↗
+                  </a>
+                  <button type="button" id="home-next-done-btn" data-place-id="${nextPlace.id}" class="inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-[#C8DDD6] bg-[#F2F8F6] px-3 py-2 text-xs font-bold text-[#2F5E52] hover:opacity-90">
+                    <i data-lucide="check" class="h-3.5 w-3.5"></i>완료 체크
+                  </button>
+                </div>
+              </div>`;
+            })()
+          : `<div class="card border border-[#DAE9E4] bg-[#F2F8F6] p-4 text-center">
+              <p class="text-sm font-extrabold text-[#2F5E52]">DAY${ui.selectedDay} 일정을 모두 다녀왔어요!</p>
+              <button type="button" data-go-tab="schedule" class="mt-2 inline-flex items-center gap-1 text-xs font-bold text-[#3C6A5E] hover:underline">
+                일정 탭에서 확인하기 <i data-lucide="arrow-right" class="h-3.5 w-3.5"></i>
+              </button>
+            </div>`;
 
       el.innerHTML = `
         <!-- Weather Widget -->
-        <div id="home-weather-card" class="card flex items-center justify-between gap-3 px-4 py-3.5">
-          <div class="flex min-w-0 items-center gap-3">
-            <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#EBF1F8] text-[#4A6FA5]">
-              <i data-lucide="cloud-sun" class="h-5 w-5"></i>
-            </div>
-            <div class="min-w-0">
-              <div class="flex flex-wrap items-center gap-1.5">
-                <span class="truncate text-xs font-extrabold text-[#2C2621]">${escapeHtml(state.trip.destination || state.trip.title || '여행지')} 날씨</span>
-                <span id="weather-badge" class="rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">불러오는 중</span>
+        <div id="home-weather-card" class="card p-3.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="flex h-8 w-8 items-center justify-center rounded-xl bg-[#EBF1F8] text-[#4A6FA5]"><i data-lucide="cloud-sun" class="h-4 w-4"></i></span>
+              <div>
+                <p id="home-weather-title" class="text-xs font-extrabold text-[#2C2621]">${escapeHtml(state.trip.destination || '여행지')} 날씨</p>
+                <p id="home-weather-sub" class="text-[11px] text-[#7C7065]">불러오는 중…</p>
               </div>
-              <p id="weather-detail" class="mt-0.5 truncate text-xs text-[#6D6257]">날씨 정보를 가져오고 있어요…</p>
             </div>
-          </div>
-          <div class="flex shrink-0 items-center gap-2">
-            <div id="weather-temp" class="text-right text-lg font-extrabold text-[#2C2621]">--°</div>
-            <button type="button" id="btn-refresh-weather" title="날씨 새로고침" class="flex h-8 w-8 items-center justify-center rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] text-[#6D6257] hover:bg-[#F4EFE7]">
+            <button type="button" id="btn-refresh-weather" class="rounded-lg border border-[#E8DFD3] bg-[#FAF7F2] p-1.5 text-[#6D6257] hover:bg-[#F4EFE7]" title="날씨 새로고침">
               <i data-lucide="refresh-cw" class="h-3.5 w-3.5"></i>
             </button>
           </div>
+          <div id="home-weather-days" class="mt-2.5 flex gap-1.5 overflow-x-auto pb-0.5"></div>
         </div>
 
-        <!-- Day Selector -->
-        <div class="flex items-center justify-between gap-2">
-          <div class="pill-scroll flex items-center gap-1.5 overflow-x-auto pb-0.5">${dayTabsHtml}</div>
-          <div class="flex shrink-0 items-center gap-1">
-            <button type="button" id="home-prev-day" class="flex h-8 w-8 items-center justify-center rounded-full border border-[#E8DFD3] bg-white text-[#5C5148] hover:bg-[#F4EFE7]" aria-label="이전 날짜">
-              <i data-lucide="chevron-left" class="h-4 w-4"></i>
-            </button>
-            <button type="button" id="home-next-day" class="flex h-8 w-8 items-center justify-center rounded-full border border-[#E8DFD3] bg-white text-[#5C5148] hover:bg-[#F4EFE7]" aria-label="다음 날짜">
-              <i data-lucide="chevron-right" class="h-4 w-4"></i>
-            </button>
-          </div>
+        <!-- 2 Summary Chips (No Progress Bar) -->
+        <div class="grid grid-cols-2 gap-2.5">
+          <button type="button" data-go-tab="todos" class="card p-3.5 text-left transition hover:border-[#D97757]/50">
+            <p class="text-[11px] font-semibold text-[#7C7065]">남은 할 일 · 쇼핑</p>
+            <p class="mt-1 text-lg font-extrabold text-[#2C2621]">${remainTodo + remainShop}<span class="ml-0.5 text-xs font-bold text-[#7C7065]">개</span></p>
+            <p class="mt-0.5 text-[10px] text-[#8C7E71]">할 일 ${remainTodo} · 쇼핑 ${remainShop}</p>
+          </button>
+          <button type="button" data-go-tab="expenses" class="card p-3.5 text-left transition hover:border-[#4F7A6E]/50">
+            <p class="text-[11px] font-semibold text-[#7C7065]">지출 (내 몫)</p>
+            <p class="mt-1 truncate text-lg font-extrabold text-[#2C2621]">${formatMoney(totalSpent)}</p>
+            ${totalSpentKRWHome > 0 ? `<p class="mt-0.5 truncate text-[10px] text-[#4F7A6E]">+ ₩${Math.round(totalSpentKRWHome).toLocaleString('ko-KR')}</p>` : `<p class="mt-0.5 text-[10px] text-[#8C7E71]">누르면 통계 보기</p>`}
+          </button>
         </div>
 
-        <!-- Daily Summary & Numbered Route Flow -->
-        <div class="card overflow-hidden">
-          <div class="border-b border-[#EAE1D5] bg-white px-4 py-3.5">
-            <div class="flex items-center justify-between gap-2">
-              <div>
-                <div class="flex items-center gap-2">
-                  <span class="text-lg font-extrabold text-[#2C2621]">DAY${ui.selectedDay}</span>
-                  <span class="text-sm font-semibold text-[#7C7065]">${escapeHtml(getDayLabelDate(ui.selectedDay))}</span>
-                </div>
-                <p class="mt-0.5 text-xs text-[#7C7065]">
-                  ${escapeHtml(timeRange)} · ${dayPlaces.length}곳 (완료 ${doneToday})
-                  ${totalWalkMin > 0 ? ` · 도보 약 ${totalWalkMin}분` : ''}
-                </p>
-              </div>
-              <div class="flex items-center gap-1">
-                ${transportSet.map(tr => `<span class="flex h-7 w-7 items-center justify-center rounded-lg bg-[#EBF1F8] text-[#4A6FA5]" title="${escapeHtml(tr)}"><i data-lucide="${TRANSPORT_ICON[tr] || 'footprints'}" class="h-3.5 w-3.5"></i></span>`).join('')}
-              </div>
-            </div>
-          </div>
+        <!-- Next Stop Card (Only 1 Stop, Zero Duplication with Schedule) -->
+        ${nextCardHtml}
 
-          ${dayPlaces.length > 0 ? `
-          <div class="border-b border-[#EAE1D5] bg-[#FAF7F2] px-4 py-3">
-            <div class="mb-2 flex items-center justify-between gap-2">
-              <div class="flex min-w-0 items-center gap-1.5">
-                <span class="inline-flex shrink-0 whitespace-nowrap items-center gap-1 text-xs font-bold text-[#2C2621]">
-                  <i data-lucide="map" class="h-3.5 w-3.5 text-[#4A6FA5]"></i>DAY${ui.selectedDay} 동선
-                </span>
-                <span id="home-map-note" class="truncate text-[10px] font-semibold text-[#7C7065]">불러오는 중…</span>
-              </div>
-              <div class="flex shrink-0 items-center gap-1">
-                <button type="button" id="home-map-scope-btn" class="hidden rounded-lg border border-[#E2D8CA] bg-white px-2 py-1 text-[10px] font-bold text-[#5C5148]">전체 보기</button>
-                <a id="home-map-gmap-btn" href="#" target="_blank" rel="noopener" class="hidden rounded-lg border border-[#D4DFEE] bg-[#F2F6FC] px-2 py-1 text-[10px] font-bold text-[#4A6FA5]">구글맵 ↗</a>
-                <button type="button" id="home-map-full-btn" class="rounded-lg bg-[#2C2621] px-2 py-1 text-[10px] font-bold text-white">크게 보기</button>
-              </div>
-            </div>
-            <div id="home-mini-map" class="h-52 w-full overflow-hidden rounded-2xl border border-[#E8DFD3] bg-[#F4F1EC]"></div>
-            <div id="home-map-chips" class="mt-2 flex gap-1.5 overflow-x-auto pb-0.5"></div>
-          </div>` : ''}
-
-          <div class="dot-grid p-4">
-            ${routeHtml}
-          </div>
-
-          <div class="flex items-center justify-between border-t border-[#EAE1D5] bg-white px-4 py-2.5">
-            <div class="flex items-center gap-1.5">${dotsHtml}</div>
-            <button type="button" data-go-tab="schedule" class="inline-flex items-center gap-1 text-xs font-bold text-[#4A6FA5] hover:underline">
-              일정 자세히 편집 <i data-lucide="arrow-right" class="h-3.5 w-3.5"></i>
-            </button>
-          </div>
-        </div>
+        <!-- Direct Jump to Schedule Tab -->
+        <button type="button" data-go-tab="schedule" class="flex w-full items-center justify-between rounded-2xl border border-[#E8DFD3] bg-white px-4 py-3 text-xs font-bold text-[#2C2621] shadow-sm transition hover:bg-[#FAF7F2]">
+          <span class="inline-flex items-center gap-2"><i data-lucide="calendar-days" class="h-4 w-4 text-[#D97757]"></i>DAY${ui.selectedDay} 전체 일정 보기 (${dayPlaces.length}곳)</span>
+          <i data-lucide="arrow-right" class="h-4 w-4 text-[#7C7065]"></i>
+        </button>
 
         ${shouldShowBackupReminder() ? (() => {
           const c = getStoreCounts(store);
@@ -3310,32 +3239,23 @@ ${text}`;
 
         ${state.trip.isSample ? `
           <div class="flex items-center justify-between gap-3 rounded-2xl border border-[#EAE1D5] bg-[#FDF5E6] px-4 py-3 text-xs text-[#7A5415]">
-            <p>현재 <b>삿포로 3박 4일 샘플 데이터</b>가 들어 있어요. 오른쪽 위 톱니바퀴(설정)에서 여행지·일정·예산을 바로 바꿀 수 있습니다.</p>
+            <p>현재 <b>삿포로 3박 4일 샘플 데이터</b>가 들어 있어요. 오른쪽 위 톱니바퀴(설정)에서 여행지·일정을 바로 바꿀 수 있습니다.</p>
             <button type="button" id="home-open-settings-btn" class="shrink-0 rounded-full bg-white px-3 py-1.5 font-bold text-[#A6701A] shadow-sm">설정 열기</button>
           </div>
         ` : ''}
       `;
 
-      el.querySelectorAll('[data-home-day]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          ui.selectedDay = Number(btn.dataset.homeDay);
-          homeMapMode = 'auto';
-          renderHome();
-          if (window.lucide) lucide.createIcons();
-        });
-      });
-      el.querySelector('#home-prev-day')?.addEventListener('click', () => {
-        ui.selectedDay = ui.selectedDay > 1 ? ui.selectedDay - 1 : totalDays;
-        renderHome();
-        if (window.lucide) lucide.createIcons();
-      });
-      el.querySelector('#home-next-day')?.addEventListener('click', () => {
-        ui.selectedDay = ui.selectedDay < totalDays ? ui.selectedDay + 1 : 1;
-        renderHome();
-        if (window.lucide) lucide.createIcons();
-      });
       el.querySelectorAll('[data-go-tab]').forEach(btn => {
         btn.addEventListener('click', () => switchTab(btn.dataset.goTab));
+      });
+      el.querySelector('#home-next-done-btn')?.addEventListener('click', (e) => {
+        const pid = e.currentTarget.dataset.placeId;
+        const raw = state.places.find(x => x.id === pid);
+        if (!raw) return;
+        setPlaceDaySlot(raw, ui.selectedDay, { done: true });
+        saveState();
+        renderAll();
+        showToast('완료 표시했어요');
       });
       el.querySelector('#home-open-settings-btn')?.addEventListener('click', openSettingsModal);
       el.querySelector('#home-backup-now-btn')?.addEventListener('click', () => {
@@ -3350,7 +3270,6 @@ ${text}`;
       });
       el.querySelector('#btn-refresh-weather')?.addEventListener('click', () => loadHomeWeather(true));
       loadHomeWeather(false);
-      if (dayPlaces.length > 0) renderHomeMiniMap();
     }
 
     /* ---------------- TAB 2: PLACES ---------------- */
@@ -3360,6 +3279,7 @@ ${text}`;
       const totalDays = Math.max(1, Number(state.trip.days) || 4);
 
       const filtered = state.places.filter(p => {
+        if (p.repeatOf) return false;
         if (!ui.showHidden && p.hidden) return false;
         if (ui.showHidden && !p.hidden) return false;
         if (ui.placeCategory !== '전체' && p.category !== ui.placeCategory) return false;
@@ -3619,6 +3539,9 @@ ${text}`;
                           <a href="${escapeHtml(mapHref)}" target="_blank" rel="noopener noreferrer" title="구글맵 열기" class="flex h-7 w-7 items-center justify-center rounded-lg bg-[#EBF1F8] text-[#4A6FA5]">
                             <i data-lucide="map-pin" class="h-3.5 w-3.5"></i>
                           </a>
+                          <button type="button" data-sch-dup="${p.id}" title="같은 날에 한 번 더 넣기" class="flex h-7 w-7 items-center justify-center rounded-lg bg-[#F2F6FC] text-[#4A6FA5]">
+                            <i data-lucide="copy-plus" class="h-3.5 w-3.5"></i>
+                          </button>
                           <button type="button" data-sch-edit="${p.id}" title="수정" class="flex h-7 w-7 items-center justify-center rounded-lg bg-[#F4EFE7] text-[#6D6257]">
                             <i data-lucide="pencil" class="h-3.5 w-3.5"></i>
                           </button>
@@ -3658,10 +3581,6 @@ ${text}`;
         <div class="flex items-center justify-between gap-2 px-1">
           <h2 class="truncate text-sm font-extrabold text-[#2C2621]">DAY${ui.selectedDay} · ${escapeHtml(getDayLabelDate(ui.selectedDay))}</h2>
           <div class="flex shrink-0 items-center gap-1.5">
-            ${dayPlaces.length >= 3 ? `
-            <button type="button" id="sch-btn-opt-route" title="가장 짧은 이동 동선으로 추천 정렬" class="inline-flex items-center gap-1 rounded-full border border-[#C7D7EB] bg-[#F2F6FC] px-2.5 py-1.5 text-[11px] font-bold text-[#3C6196] hover:opacity-90">
-              <i data-lucide="route" class="h-3 w-3"></i> 추천 동선
-            </button>` : ''}
             <button type="button" id="sch-btn-sort-time" title="시간순으로 정렬" class="inline-flex items-center gap-1 rounded-full border border-[#E8DFD3] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#6D6257] hover:bg-[#F4EFE7]">
               <i data-lucide="clock" class="h-3 w-3"></i> 시간순
             </button>
@@ -3712,7 +3631,6 @@ ${text}`;
         });
       });
       el.querySelector('#sch-btn-add')?.addEventListener('click', () => openPlaceModal(null, ui.selectedDay));
-      el.querySelector('#sch-btn-opt-route')?.addEventListener('click', () => openRouteOptimizeModal(ui.selectedDay));
       el.querySelector('#sch-btn-sort-time')?.addEventListener('click', () => {
         const list = getDayPlaces(ui.selectedDay);
         list.forEach(item => {
@@ -3814,6 +3732,43 @@ ${text}`;
         });
       });
       el.querySelector('#sch-add-here')?.addEventListener('click', () => openPlaceModal(null, ui.selectedDay));
+      el.querySelectorAll('[data-sch-dup]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const src = state.places.find(x => x.id === btn.dataset.schDup);
+          if (!src) return;
+          const curDayList = getDayPlaces(ui.selectedDay);
+          const clone = {
+            id: uid('p'),
+            name: src.name,
+            category: src.category,
+            area: src.area || '',
+            walkMin: src.walkMin || 0,
+            memo: src.memo || '',
+            mapUrl: src.mapUrl || '',
+            lat: src.lat,
+            lon: src.lon,
+            nearby: src.nearby || '',
+            hidden: false,
+            day: ui.selectedDay,
+            days: [ui.selectedDay],
+            repeatOf: src.repeatOf || src.id,
+            daySlots: {
+              [ui.selectedDay]: {
+                time: '',
+                done: false,
+                transportToNext: '도보',
+                noteToNext: '',
+                order: curDayList.length,
+                isBackup: false
+              }
+            }
+          };
+          state.places.push(clone);
+          saveState();
+          renderAll();
+          showToast(`'${src.name}'을(를) DAY${ui.selectedDay}에 한 번 더 넣었어요`);
+        });
+      });
       el.querySelectorAll('[data-sch-exp-edit]').forEach(btn => {
         btn.addEventListener('click', () => {
           const target = state.expenses.find(e => e.id === btn.dataset.schExpEdit);
@@ -3917,6 +3872,13 @@ ${text}`;
         btn.addEventListener('click', () => {
           const p = state.places.find(x => x.id === btn.dataset.schRemove);
           if (!p) return;
+          if (p.repeatOf) {
+            state.places = state.places.filter(x => x.id !== p.id);
+            saveState();
+            renderAll();
+            showToast('추가 방문 일정을 뺐어요');
+            return;
+          }
           const next = getPlaceDays(p).filter(d => d !== ui.selectedDay);
           p.days = next;
           p.day = next[0] || 0;
@@ -6179,177 +6141,11 @@ ${text}`;
       renderRows();
     }
 
-    function computePathDistanceKm(list) {
-      let total = 0;
-      for (let i = 0; i < list.length - 1; i++) {
-        total += haversineKm(list[i].lat, list[i].lon, list[i + 1].lat, list[i + 1].lon);
-      }
-      return total;
-    }
-
-    function optimizeRouteOrder(items, startId) {
-      if (!items || items.length <= 2) return items ? [...items] : [];
-      const startIdx = Math.max(0, items.findIndex(x => x.id === startId));
-      const remaining = [...items];
-      const path = [remaining.splice(startIdx, 1)[0]];
-
-      // Nearest-neighbor construction from fixed start
-      while (remaining.length > 0) {
-        const last = path[path.length - 1];
-        let bestIdx = 0;
-        let bestDist = Infinity;
-        for (let i = 0; i < remaining.length; i++) {
-          const d = haversineKm(last.lat, last.lon, remaining[i].lat, remaining[i].lon);
-          if (d < bestDist) { bestDist = d; bestIdx = i; }
-        }
-        path.push(remaining.splice(bestIdx, 1)[0]);
-      }
-
-      // Open-path 2-opt cleanup to eliminate zig-zag crossings (keep index 0 fixed!)
-      let improved = true;
-      let guard = 0;
-      while (improved && guard < 40) {
-        improved = false;
-        guard++;
-        for (let i = 1; i < path.length - 1; i++) {
-          for (let j = i + 1; j < path.length; j++) {
-            const dBefore = haversineKm(path[i - 1].lat, path[i - 1].lon, path[i].lat, path[i].lon)
-              + (j + 1 < path.length ? haversineKm(path[j].lat, path[j].lon, path[j + 1].lat, path[j + 1].lon) : 0);
-            const dAfter = haversineKm(path[i - 1].lat, path[i - 1].lon, path[j].lat, path[j].lon)
-              + (j + 1 < path.length ? haversineKm(path[i].lat, path[i].lon, path[j + 1].lat, path[j + 1].lon) : 0);
-            if (dAfter + 0.001 < dBefore) {
-              const rev = path.slice(i, j + 1).reverse();
-              path.splice(i, j - i + 1, ...rev);
-              improved = true;
-            }
-          }
-        }
-      }
-      return path;
-    }
-
-    async function openRouteOptimizeModal(dayNum) {
-      const dayPlaces = getDayPlaces(dayNum);
-      if (dayPlaces.length < 3) {
-        showToast('장소가 3곳 이상일 때 추천 동선을 계산할 수 있어요');
-        return;
-      }
-      openModal(`
-        <div class="py-6 text-center text-xs font-bold text-[#5C5148]">
-          DAY${dayNum} 장소 좌표를 확인하고 있어요…
-        </div>
-      `);
-      const resolved = [];
-      const unresolved = [];
-      for (const p of dayPlaces) {
-        const c = await resolvePlaceCoords(p);
-        if (c) resolved.push({ id: p.id, name: p.name, time: p.time || '', area: p.area || '', lat: c.lat, lon: c.lon });
-        else unresolved.push({ id: p.id, name: p.name, time: p.time || '', area: p.area || '' });
-      }
-      if (resolved.length < 3) {
-        openModal(`
-          <div class="space-y-3">
-            <h3 class="text-base font-extrabold text-[#2C2621]">추천 동선</h3>
-            <p class="text-xs text-[#6D6257]">좌표가 확인된 장소가 ${resolved.length}곳뿐이라 동선을 최적화하기 어려워요. (최소 3곳 필요)</p>
-            <div class="flex justify-end"><button type="button" id="m-close" class="rounded-xl bg-[#2C2621] px-4 py-2 text-xs font-bold text-white">닫기</button></div>
-          </div>
-        `);
-        document.getElementById('m-close')?.addEventListener('click', closeModal);
-        return;
-      }
-
-      let startId = resolved[0].id;
-      const origDist = computePathDistanceKm(resolved);
-      const timedCount = dayPlaces.filter(p => p.time).length;
-
-      const renderOptView = () => {
-        const optPath = optimizeRouteOrder(resolved, startId);
-        const optDist = computePathDistanceKm(optPath);
-        const savedKm = Math.max(0, origDist - optDist);
-        const savedPct = origDist > 0.01 ? Math.round((savedKm / origDist) * 100) : 0;
-
-        const listHtml = optPath.map((it, i) => `
-          <div class="flex items-center justify-between gap-2 rounded-xl border border-[#EAE1D5] bg-white px-3 py-2 text-xs">
-            <div class="flex min-w-0 items-center gap-2">
-              <span class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${i === 0 ? 'bg-[#2C2621]' : 'bg-[#4A6FA5]'} text-[10px] font-extrabold text-white">${i + 1}</span>
-              <div class="min-w-0">
-                <p class="truncate font-bold text-[#2C2621]">${escapeHtml(it.name)}</p>
-                ${it.time ? `<p class="text-[10px] text-[#C25C3B]">기존 시간 ${escapeHtml(it.time)}</p>` : (it.area ? `<p class="text-[10px] text-[#8C7E71]">${escapeHtml(it.area)}</p>` : '')}
-              </div>
-            </div>
-            ${i === 0 ? `<span class="shrink-0 rounded-full bg-[#F4EFE7] px-2 py-0.5 text-[10px] font-bold text-[#5C5148]">출발</span>` : `<span class="shrink-0 text-[10px] font-semibold text-[#7C7065]">+${haversineKm(optPath[i - 1].lat, optPath[i - 1].lon, it.lat, it.lon).toFixed(1)}km</span>`}
-          </div>
-        `).join('');
-
-        const unresHtml = unresolved.length > 0
-          ? `<p class="text-[10px] text-[#8C7E71]">좌표 미확인 ${unresolved.length}곳(${escapeHtml(unresolved.map(x => x.name).join(', '))})은 맨 뒤에 그대로 유지됩니다.</p>`
-          : '';
-
-        openModal(`
-          <div class="space-y-3">
-            <div class="flex items-start justify-between gap-2">
-              <div>
-                <h3 class="text-base font-extrabold text-[#2C2621]">DAY${dayNum} 추천 동선</h3>
-                <p class="text-[11px] text-[#7C7065]">출발지를 고정하고 가장 짧은 직선 동선으로 정리해요.</p>
-              </div>
-              <button type="button" id="m-close" class="rounded-lg p-1 text-[#7C7065] hover:bg-[#F4EFE7]"><i data-lucide="x" class="h-5 w-5"></i></button>
-            </div>
-            <div>
-              <label class="mb-1 block text-[11px] font-bold text-[#5C5148]">출발 장소 (고정)</label>
-              <select id="opt-start-sel" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-3 py-2 text-xs font-bold text-[#2C2621] outline-none">
-                ${resolved.map(it => `<option value="${escapeHtml(it.id)}" ${it.id === startId ? 'selected' : ''}>${escapeHtml(it.name)}${it.time ? ` (${escapeHtml(it.time)})` : ''}</option>`).join('')}
-              </select>
-            </div>
-            <div class="rounded-2xl border border-[#D4DFEE] bg-[#F6F9FD] px-3 py-2.5 text-xs">
-              <div class="flex items-center justify-between font-bold text-[#2C4A76]">
-                <span>예상 총 이동 거리</span>
-                <span>${origDist.toFixed(1)}km → <b>${optDist.toFixed(1)}km</b></span>
-              </div>
-              <p class="mt-0.5 text-[11px] font-semibold ${savedKm >= 0.05 ? 'text-[#2F5E52]' : 'text-[#6D7E96]'}">
-                ${savedKm >= 0.05 ? `약 ${savedKm.toFixed(1)}km (${savedPct}%) 단축돼요!` : '지금 순서도 이미 가장 효율적인 편이에요.'}
-              </p>
-            </div>
-            ${timedCount > 0 ? `<p class="rounded-xl bg-[#FDF5E6] px-3 py-1.5 text-[10px] font-semibold text-[#7A5415]">시간이 입력된 장소(${timedCount}곳)도 순서만 바뀝니다. 원하시면 상단 [시간순]으로 바로 되돌릴 수 있어요.</p>` : ''}
-            <div class="max-h-[38vh] space-y-1.5 overflow-y-auto pr-0.5">${listHtml}</div>
-            ${unresHtml}
-            <div class="flex justify-end gap-2 pt-1">
-              <button type="button" id="opt-cancel" class="rounded-xl border border-[#E8DFD3] px-4 py-2 text-xs font-bold text-[#6D6257]">취소</button>
-              <button type="button" id="opt-apply" class="rounded-xl bg-[#4A6FA5] px-4 py-2 text-xs font-bold text-white">이 순서로 적용</button>
-            </div>
-          </div>
-        `);
-        document.getElementById('m-close')?.addEventListener('click', closeModal);
-        document.getElementById('opt-cancel')?.addEventListener('click', closeModal);
-        document.getElementById('opt-start-sel')?.addEventListener('change', (e) => {
-          startId = e.target.value;
-          renderOptView();
-          if (window.lucide) lucide.createIcons();
-        });
-        document.getElementById('opt-apply')?.addEventListener('click', () => {
-          const finalOrder = [...optPath.map(x => x.id), ...unresolved.map(x => x.id)];
-          finalOrder.forEach((pid, idx) => {
-            const raw = state.places.find(x => x.id === pid);
-            if (!raw) return;
-            if (!raw.daySlots) raw.daySlots = {};
-            if (!raw.daySlots[dayNum]) raw.daySlots[dayNum] = { time: raw.time || '' };
-            raw.daySlots[dayNum].order = idx;
-          });
-          saveState();
-          closeModal();
-          renderAll();
-          showToast('추천 동선 순서로 정리했어요');
-        });
-      };
-
-      renderOptView();
-      if (window.lucide) lucide.createIcons();
-    }
-
     function openSettingsModal() {
       const t = state.trip;
       openModal(`
         <div class="mb-4 flex items-center justify-between">
-          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v43</span></h3>
+          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v44</span></h3>
           <button type="button" id="m-close" class="text-[#7C7065]"><i data-lucide="x" class="h-5 w-5"></i></button>
         </div>
         <form id="m-set-form" class="space-y-3 text-xs">
@@ -6399,7 +6195,7 @@ ${text}`;
             <div>
               <label class="mb-1 block text-[11px] font-bold text-[#5C5148]">Gemini API 키</label>
               <input name="geminiKey" type="password" value="${escapeHtml(getGeminiApiKey())}" placeholder="AQ..." autocomplete="off" class="w-full rounded-xl border border-[#E8DFD3] bg-white px-3 py-2 text-xs outline-none" />
-              <p class="mt-1 text-[10px] text-[#7C7065]">Google AI Studio의 AQ. 시작 키 전체를 붙여넣어 주세요. (v43: 숙박 박수 자동 분할 표시 오류 수정)</p>
+              <p class="mt-1 text-[10px] text-[#7C7065]">Google AI Studio의 AQ. 시작 키 전체를 붙여넣어 주세요. (v44: 홈 단순화 · 추천 동선 제거 · 하루 중복 방문 추가)</p>
             </div>
             <div>
               <label class="mb-1 block text-[11px] font-bold text-[#5C5148]">내 식성 / 알레르기 조건 (메뉴판 분석용)</label>
