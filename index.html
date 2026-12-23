@@ -3658,6 +3658,10 @@ ${text}`;
         <div class="flex items-center justify-between gap-2 px-1">
           <h2 class="truncate text-sm font-extrabold text-[#2C2621]">DAY${ui.selectedDay} · ${escapeHtml(getDayLabelDate(ui.selectedDay))}</h2>
           <div class="flex shrink-0 items-center gap-1.5">
+            ${dayPlaces.length >= 3 ? `
+            <button type="button" id="sch-btn-opt-route" title="가장 짧은 이동 동선으로 추천 정렬" class="inline-flex items-center gap-1 rounded-full border border-[#C7D7EB] bg-[#F2F6FC] px-2.5 py-1.5 text-[11px] font-bold text-[#3C6196] hover:opacity-90">
+              <i data-lucide="route" class="h-3 w-3"></i> 추천 동선
+            </button>` : ''}
             <button type="button" id="sch-btn-sort-time" title="시간순으로 정렬" class="inline-flex items-center gap-1 rounded-full border border-[#E8DFD3] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#6D6257] hover:bg-[#F4EFE7]">
               <i data-lucide="clock" class="h-3 w-3"></i> 시간순
             </button>
@@ -3708,6 +3712,7 @@ ${text}`;
         });
       });
       el.querySelector('#sch-btn-add')?.addEventListener('click', () => openPlaceModal(null, ui.selectedDay));
+      el.querySelector('#sch-btn-opt-route')?.addEventListener('click', () => openRouteOptimizeModal(ui.selectedDay));
       el.querySelector('#sch-btn-sort-time')?.addEventListener('click', () => {
         const list = getDayPlaces(ui.selectedDay);
         list.forEach(item => {
@@ -6174,11 +6179,177 @@ ${text}`;
       renderRows();
     }
 
+    function computePathDistanceKm(list) {
+      let total = 0;
+      for (let i = 0; i < list.length - 1; i++) {
+        total += haversineKm(list[i].lat, list[i].lon, list[i + 1].lat, list[i + 1].lon);
+      }
+      return total;
+    }
+
+    function optimizeRouteOrder(items, startId) {
+      if (!items || items.length <= 2) return items ? [...items] : [];
+      const startIdx = Math.max(0, items.findIndex(x => x.id === startId));
+      const remaining = [...items];
+      const path = [remaining.splice(startIdx, 1)[0]];
+
+      // Nearest-neighbor construction from fixed start
+      while (remaining.length > 0) {
+        const last = path[path.length - 1];
+        let bestIdx = 0;
+        let bestDist = Infinity;
+        for (let i = 0; i < remaining.length; i++) {
+          const d = haversineKm(last.lat, last.lon, remaining[i].lat, remaining[i].lon);
+          if (d < bestDist) { bestDist = d; bestIdx = i; }
+        }
+        path.push(remaining.splice(bestIdx, 1)[0]);
+      }
+
+      // Open-path 2-opt cleanup to eliminate zig-zag crossings (keep index 0 fixed!)
+      let improved = true;
+      let guard = 0;
+      while (improved && guard < 40) {
+        improved = false;
+        guard++;
+        for (let i = 1; i < path.length - 1; i++) {
+          for (let j = i + 1; j < path.length; j++) {
+            const dBefore = haversineKm(path[i - 1].lat, path[i - 1].lon, path[i].lat, path[i].lon)
+              + (j + 1 < path.length ? haversineKm(path[j].lat, path[j].lon, path[j + 1].lat, path[j + 1].lon) : 0);
+            const dAfter = haversineKm(path[i - 1].lat, path[i - 1].lon, path[j].lat, path[j].lon)
+              + (j + 1 < path.length ? haversineKm(path[i].lat, path[i].lon, path[j + 1].lat, path[j + 1].lon) : 0);
+            if (dAfter + 0.001 < dBefore) {
+              const rev = path.slice(i, j + 1).reverse();
+              path.splice(i, j - i + 1, ...rev);
+              improved = true;
+            }
+          }
+        }
+      }
+      return path;
+    }
+
+    async function openRouteOptimizeModal(dayNum) {
+      const dayPlaces = getDayPlaces(dayNum);
+      if (dayPlaces.length < 3) {
+        showToast('장소가 3곳 이상일 때 추천 동선을 계산할 수 있어요');
+        return;
+      }
+      openModal(`
+        <div class="py-6 text-center text-xs font-bold text-[#5C5148]">
+          DAY${dayNum} 장소 좌표를 확인하고 있어요…
+        </div>
+      `);
+      const resolved = [];
+      const unresolved = [];
+      for (const p of dayPlaces) {
+        const c = await resolvePlaceCoords(p);
+        if (c) resolved.push({ id: p.id, name: p.name, time: p.time || '', area: p.area || '', lat: c.lat, lon: c.lon });
+        else unresolved.push({ id: p.id, name: p.name, time: p.time || '', area: p.area || '' });
+      }
+      if (resolved.length < 3) {
+        openModal(`
+          <div class="space-y-3">
+            <h3 class="text-base font-extrabold text-[#2C2621]">추천 동선</h3>
+            <p class="text-xs text-[#6D6257]">좌표가 확인된 장소가 ${resolved.length}곳뿐이라 동선을 최적화하기 어려워요. (최소 3곳 필요)</p>
+            <div class="flex justify-end"><button type="button" id="m-close" class="rounded-xl bg-[#2C2621] px-4 py-2 text-xs font-bold text-white">닫기</button></div>
+          </div>
+        `);
+        document.getElementById('m-close')?.addEventListener('click', closeModal);
+        return;
+      }
+
+      let startId = resolved[0].id;
+      const origDist = computePathDistanceKm(resolved);
+      const timedCount = dayPlaces.filter(p => p.time).length;
+
+      const renderOptView = () => {
+        const optPath = optimizeRouteOrder(resolved, startId);
+        const optDist = computePathDistanceKm(optPath);
+        const savedKm = Math.max(0, origDist - optDist);
+        const savedPct = origDist > 0.01 ? Math.round((savedKm / origDist) * 100) : 0;
+
+        const listHtml = optPath.map((it, i) => `
+          <div class="flex items-center justify-between gap-2 rounded-xl border border-[#EAE1D5] bg-white px-3 py-2 text-xs">
+            <div class="flex min-w-0 items-center gap-2">
+              <span class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${i === 0 ? 'bg-[#2C2621]' : 'bg-[#4A6FA5]'} text-[10px] font-extrabold text-white">${i + 1}</span>
+              <div class="min-w-0">
+                <p class="truncate font-bold text-[#2C2621]">${escapeHtml(it.name)}</p>
+                ${it.time ? `<p class="text-[10px] text-[#C25C3B]">기존 시간 ${escapeHtml(it.time)}</p>` : (it.area ? `<p class="text-[10px] text-[#8C7E71]">${escapeHtml(it.area)}</p>` : '')}
+              </div>
+            </div>
+            ${i === 0 ? `<span class="shrink-0 rounded-full bg-[#F4EFE7] px-2 py-0.5 text-[10px] font-bold text-[#5C5148]">출발</span>` : `<span class="shrink-0 text-[10px] font-semibold text-[#7C7065]">+${haversineKm(optPath[i - 1].lat, optPath[i - 1].lon, it.lat, it.lon).toFixed(1)}km</span>`}
+          </div>
+        `).join('');
+
+        const unresHtml = unresolved.length > 0
+          ? `<p class="text-[10px] text-[#8C7E71]">좌표 미확인 ${unresolved.length}곳(${escapeHtml(unresolved.map(x => x.name).join(', '))})은 맨 뒤에 그대로 유지됩니다.</p>`
+          : '';
+
+        openModal(`
+          <div class="space-y-3">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <h3 class="text-base font-extrabold text-[#2C2621]">DAY${dayNum} 추천 동선</h3>
+                <p class="text-[11px] text-[#7C7065]">출발지를 고정하고 가장 짧은 직선 동선으로 정리해요.</p>
+              </div>
+              <button type="button" id="m-close" class="rounded-lg p-1 text-[#7C7065] hover:bg-[#F4EFE7]"><i data-lucide="x" class="h-5 w-5"></i></button>
+            </div>
+            <div>
+              <label class="mb-1 block text-[11px] font-bold text-[#5C5148]">출발 장소 (고정)</label>
+              <select id="opt-start-sel" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-3 py-2 text-xs font-bold text-[#2C2621] outline-none">
+                ${resolved.map(it => `<option value="${escapeHtml(it.id)}" ${it.id === startId ? 'selected' : ''}>${escapeHtml(it.name)}${it.time ? ` (${escapeHtml(it.time)})` : ''}</option>`).join('')}
+              </select>
+            </div>
+            <div class="rounded-2xl border border-[#D4DFEE] bg-[#F6F9FD] px-3 py-2.5 text-xs">
+              <div class="flex items-center justify-between font-bold text-[#2C4A76]">
+                <span>예상 총 이동 거리</span>
+                <span>${origDist.toFixed(1)}km → <b>${optDist.toFixed(1)}km</b></span>
+              </div>
+              <p class="mt-0.5 text-[11px] font-semibold ${savedKm >= 0.05 ? 'text-[#2F5E52]' : 'text-[#6D7E96]'}">
+                ${savedKm >= 0.05 ? `약 ${savedKm.toFixed(1)}km (${savedPct}%) 단축돼요!` : '지금 순서도 이미 가장 효율적인 편이에요.'}
+              </p>
+            </div>
+            ${timedCount > 0 ? `<p class="rounded-xl bg-[#FDF5E6] px-3 py-1.5 text-[10px] font-semibold text-[#7A5415]">시간이 입력된 장소(${timedCount}곳)도 순서만 바뀝니다. 원하시면 상단 [시간순]으로 바로 되돌릴 수 있어요.</p>` : ''}
+            <div class="max-h-[38vh] space-y-1.5 overflow-y-auto pr-0.5">${listHtml}</div>
+            ${unresHtml}
+            <div class="flex justify-end gap-2 pt-1">
+              <button type="button" id="opt-cancel" class="rounded-xl border border-[#E8DFD3] px-4 py-2 text-xs font-bold text-[#6D6257]">취소</button>
+              <button type="button" id="opt-apply" class="rounded-xl bg-[#4A6FA5] px-4 py-2 text-xs font-bold text-white">이 순서로 적용</button>
+            </div>
+          </div>
+        `);
+        document.getElementById('m-close')?.addEventListener('click', closeModal);
+        document.getElementById('opt-cancel')?.addEventListener('click', closeModal);
+        document.getElementById('opt-start-sel')?.addEventListener('change', (e) => {
+          startId = e.target.value;
+          renderOptView();
+          if (window.lucide) lucide.createIcons();
+        });
+        document.getElementById('opt-apply')?.addEventListener('click', () => {
+          const finalOrder = [...optPath.map(x => x.id), ...unresolved.map(x => x.id)];
+          finalOrder.forEach((pid, idx) => {
+            const raw = state.places.find(x => x.id === pid);
+            if (!raw) return;
+            if (!raw.daySlots) raw.daySlots = {};
+            if (!raw.daySlots[dayNum]) raw.daySlots[dayNum] = { time: raw.time || '' };
+            raw.daySlots[dayNum].order = idx;
+          });
+          saveState();
+          closeModal();
+          renderAll();
+          showToast('추천 동선 순서로 정리했어요');
+        });
+      };
+
+      renderOptView();
+      if (window.lucide) lucide.createIcons();
+    }
+
     function openSettingsModal() {
       const t = state.trip;
       openModal(`
         <div class="mb-4 flex items-center justify-between">
-          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v41</span></h3>
+          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v42</span></h3>
           <button type="button" id="m-close" class="text-[#7C7065]"><i data-lucide="x" class="h-5 w-5"></i></button>
         </div>
         <form id="m-set-form" class="space-y-3 text-xs">
@@ -6228,7 +6399,7 @@ ${text}`;
             <div>
               <label class="mb-1 block text-[11px] font-bold text-[#5C5148]">Gemini API 키</label>
               <input name="geminiKey" type="password" value="${escapeHtml(getGeminiApiKey())}" placeholder="AQ..." autocomplete="off" class="w-full rounded-xl border border-[#E8DFD3] bg-white px-3 py-2 text-xs outline-none" />
-              <p class="mt-1 text-[10px] text-[#7C7065]">Google AI Studio의 AQ. 시작 키 전체를 붙여넣어 주세요. (v41: 더치페이 · 결제자 · 정산 요약 추가)</p>
+              <p class="mt-1 text-[10px] text-[#7C7065]">Google AI Studio의 AQ. 시작 키 전체를 붙여넣어 주세요. (v42: 일정 추천 동선 자동 정리 추가)</p>
             </div>
             <div>
               <label class="mb-1 block text-[11px] font-bold text-[#5C5148]">내 식성 / 알레르기 조건 (메뉴판 분석용)</label>
