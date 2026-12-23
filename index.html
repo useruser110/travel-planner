@@ -4030,6 +4030,146 @@ ${text}`;
       }
     }
 
+    function getTripMembers() {
+      const raw = state && state.trip && Array.isArray(state.trip.members) ? state.trip.members : [];
+      const cleaned = raw.map(x => String(x || '').trim()).filter(Boolean);
+      const unique = [];
+      cleaned.forEach(n => { if (!unique.includes(n)) unique.push(n); });
+      if (!unique.includes('나')) unique.unshift('나');
+      if (unique.length < 2) unique.push('친구');
+      return unique;
+    }
+
+    function getExpenseMyShare(e) {
+      const full = Number(e && e.amount) || 0;
+      if (!e || !e.isSplit) return full;
+      if (e.myShare !== undefined && e.myShare !== null && e.myShare !== '') {
+        const ms = Number(e.myShare);
+        if (Number.isFinite(ms) && ms >= 0) return ms;
+      }
+      const shares = getExpenseMemberShares(e);
+      return Number(shares['나']) || 0;
+    }
+
+    function getExpenseMemberShares(e) {
+      const members = getTripMembers();
+      const amount = Number(e && e.amount) || 0;
+      if (!e || !e.isSplit) return { '나': amount };
+      const cur = getExpenseCurrency(e);
+      const isInt = cur === 'JPY' || cur === 'KRW';
+      const roundAmt = (v) => isInt ? Math.round(v) : Math.round(v * 100) / 100;
+      const payer = (e.payer && members.includes(e.payer)) ? e.payer : '나';
+      let parts = Array.isArray(e.splitParticipants)
+        ? e.splitParticipants.filter(m => members.includes(m))
+        : [];
+      if (parts.length === 0) parts = [members[0], members[1]];
+      const out = {};
+      if (e.splitMode === 'custom' && e.myShare !== undefined && e.myShare !== null) {
+        const my = Math.max(0, Math.min(amount, roundAmt(Number(e.myShare) || 0)));
+        out['나'] = my;
+        const others = parts.filter(m => m !== '나');
+        const remain = Math.max(0, roundAmt(amount - my));
+        if (others.length === 0) {
+          out['나'] = amount;
+        } else {
+          const base = isInt ? Math.floor(remain / others.length) : Math.floor((remain / others.length) * 100) / 100;
+          const rem = roundAmt(remain - base * others.length);
+          others.forEach((m, i) => {
+            out[m] = i === 0 ? roundAmt(base + rem) : base;
+          });
+        }
+        return out;
+      }
+      const n = parts.length;
+      const base = isInt ? Math.floor(amount / n) : Math.floor((amount / n) * 100) / 100;
+      const rem = roundAmt(amount - base * n);
+      const remOwner = parts.includes(payer) ? payer : parts[0];
+      parts.forEach(m => {
+        out[m] = m === remOwner ? roundAmt(base + rem) : base;
+      });
+      return out;
+    }
+
+    function computeSettlements() {
+      const splitExpenses = state.expenses.filter(e => e && e.isSplit);
+      const members = getTripMembers();
+      const byCur = {};
+      splitExpenses.forEach(e => {
+        const cur = getExpenseCurrency(e);
+        if (!byCur[cur]) byCur[cur] = { net: {}, count: 0 };
+        byCur[cur].count += 1;
+        members.forEach(m => { if (byCur[cur].net[m] === undefined) byCur[cur].net[m] = 0; });
+        const payer = (e.payer && members.includes(e.payer)) ? e.payer : '나';
+        const amt = Number(e.amount) || 0;
+        byCur[cur].net[payer] = (byCur[cur].net[payer] || 0) + amt;
+        const shares = getExpenseMemberShares(e);
+        Object.entries(shares).forEach(([m, sh]) => {
+          byCur[cur].net[m] = (byCur[cur].net[m] || 0) - sh;
+        });
+      });
+
+      const result = [];
+      Object.entries(byCur).forEach(([cur, info]) => {
+        const isInt = cur === 'JPY' || cur === 'KRW';
+        const roundAmt = (v) => isInt ? Math.round(v) : Math.round(v * 100) / 100;
+        const creditors = [];
+        const debtors = [];
+        Object.entries(info.net).forEach(([m, bal]) => {
+          const r = roundAmt(bal);
+          if (r > 0.001) creditors.push({ name: m, amt: r });
+          else if (r < -0.001) debtors.push({ name: m, amt: -r });
+        });
+        creditors.sort((a, b) => b.amt - a.amt);
+        debtors.sort((a, b) => b.amt - a.amt);
+        const transfers = [];
+        let ci = 0, di = 0;
+        while (ci < creditors.length && di < debtors.length) {
+          const c = creditors[ci];
+          const d = debtors[di];
+          const pay = roundAmt(Math.min(c.amt, d.amt));
+          if (pay > 0) transfers.push({ from: d.name, to: c.name, amount: pay, currency: cur });
+          c.amt = roundAmt(c.amt - pay);
+          d.amt = roundAmt(d.amt - pay);
+          if (c.amt <= 0.001) ci++;
+          if (d.amt <= 0.001) di++;
+        }
+        result.push({ currency: cur, count: info.count, net: info.net, transfers });
+      });
+      return { totalSplitCount: splitExpenses.length, currencies: result };
+    }
+
+    function formatMoneyCode(amt, cur) {
+      const symMap = { JPY: '¥', KRW: '₩', USD: '$', EUR: '€', TWD: 'NT$', THB: '฿' };
+      const sym = symMap[cur] || (cur + ' ');
+      const val = (cur === 'JPY' || cur === 'KRW') ? Math.round(amt).toLocaleString('ko-KR') : Number(amt).toLocaleString('ko-KR', { maximumFractionDigits: 2 });
+      return `${sym}${val}`;
+    }
+
+    function copySettlementText() {
+      const s = computeSettlements();
+      if (!s.totalSplitCount) {
+        showToast('정산할 더치페이 내역이 없어요');
+        return;
+      }
+      const lines = [`[${state.trip.title || '여행'}] 정산 요약 (총 ${s.totalSplitCount}건)`];
+      s.currencies.forEach(c => {
+        lines.push(`\n■ ${c.currency} (${c.count}건)`);
+        if (c.transfers.length === 0) {
+          lines.push('- 정산할 차액 없음 (딱 맞음!)');
+        } else {
+          c.transfers.forEach(tr => {
+            lines.push(`- ${tr.from} → ${tr.to}: ${formatMoneyCode(tr.amount, c.currency)}`);
+          });
+        }
+      });
+      const text = lines.join('\n');
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => showToast('정산 내역을 복사했어요')).catch(() => showToast('복사에 실패했어요'));
+      } else {
+        showToast('클립보드를 사용할 수 없어요');
+      }
+    }
+
     function computeExpenseStats() {
       const localCur = state.trip.currency || 'JPY';
       const mode = localCur === 'KRW' ? 'krw' : (ui.expChartMode || 'local');
@@ -4049,7 +4189,7 @@ ${text}`;
 
       const toVal = (e) => {
         const ec = getExpenseCurrency(e);
-        const raw = Number(e.amount) || 0;
+        const raw = getExpenseMyShare(e);
         if (mode === 'combined') {
           if (ec === 'KRW') return raw;
           return fx > 0 ? raw * fx : 0;
@@ -4101,14 +4241,15 @@ ${text}`;
       const cur = state.trip.currency || 'JPY';
       const localOnly = state.expenses.filter(e => getExpenseCurrency(e) === cur);
       const krwOnly = cur === 'KRW' ? [] : state.expenses.filter(e => getExpenseCurrency(e) === 'KRW');
-      const totalSpent = localOnly.reduce((s, e) => s + (Number(e.amount) || 0), 0);
-      const totalSpentKRW = krwOnly.reduce((s, e) => s + (Number(e.amount) || 0), 0);
-      const cashSpent = localOnly.filter(e => e.method === '현금').reduce((s, e) => s + (Number(e.amount) || 0), 0);
-      const transitSpent = localOnly.filter(e => e.method === '교통카드').reduce((s, e) => s + (Number(e.amount) || 0), 0);
+      const totalSpent = localOnly.reduce((s, e) => s + getExpenseMyShare(e), 0);
+      const totalSpentKRW = krwOnly.reduce((s, e) => s + getExpenseMyShare(e), 0);
+      const cashSpent = localOnly.filter(e => e.method === '현금').reduce((s, e) => s + getExpenseMyShare(e), 0);
+      const transitSpent = localOnly.filter(e => e.method === '교통카드').reduce((s, e) => s + getExpenseMyShare(e), 0);
 
       const cashLeft = (Number(state.trip.cashAllocated) || 0) - cashSpent;
       const transitLeft = (Number(state.trip.transitAllocated) || 0) - transitSpent;
-      const cardSpent = localOnly.filter(e => e.method === '카드').reduce((s, e) => s + (Number(e.amount) || 0), 0);
+      const cardSpent = localOnly.filter(e => e.method === '카드').reduce((s, e) => s + getExpenseMyShare(e), 0);
+      const settlement = computeSettlements();
       const cardLeft = (Number(state.trip.cardAllocated) || 0) - cardSpent;
 
       const stats = computeExpenseStats();
@@ -4151,7 +4292,11 @@ ${text}`;
               </div>
               <div class="flex shrink-0 items-center gap-2 text-right">
                 <div>
-                  <div class="text-sm font-extrabold text-[#2C2621]">${formatExpenseOriginal(e)}</div>
+                  ${e.isSplit
+                    ? `<div class="text-sm font-extrabold text-[#2C2621]">${formatMoneyCode(getExpenseMyShare(e), eCur)}</div>
+                       <div class="text-[10px] font-semibold text-[#4A6FA5]">총액 ${formatMoneyCode(e.amount, eCur)} · ${escapeHtml(e.payer || '나')} 결제</div>`
+                    : `<div class="text-sm font-extrabold text-[#2C2621]">${formatExpenseOriginal(e)}</div>`
+                  }
                 </div>
                 <button type="button" data-edit-exp="${e.id}" class="text-[#6D6257] hover:text-[#2C2621]" title="수정">
                   <i data-lucide="pencil" class="h-3.5 w-3.5"></i>
@@ -4210,6 +4355,39 @@ ${text}`;
             </button>
           </div>
         </div>
+
+        ${settlement.totalSplitCount > 0 ? (() => {
+          const fx = getActiveFxRate();
+          const blocks = settlement.currencies.map(c => {
+            const rows = c.transfers.length === 0
+              ? `<p class="text-[11px] font-semibold text-[#4F7A6E]">${escapeHtml(c.currency)}: 정산할 차액이 없어요 (딱 맞음!)</p>`
+              : c.transfers.map(tr => {
+                  const isRecv = tr.to === '나';
+                  const isSend = tr.from === '나';
+                  const krwHint = (c.currency !== 'KRW' && fx > 0 && c.currency === cur)
+                    ? ` <span class="text-[10px] font-normal text-[#7C7065]">(약 ₩${Math.round(tr.amount * fx).toLocaleString('ko-KR')})</span>`
+                    : '';
+                  return `<div class="flex items-center justify-between text-xs">
+                    <span class="font-bold text-[#2C2621]">${escapeHtml(tr.from)} → ${escapeHtml(tr.to)}</span>
+                    <span class="font-extrabold ${isRecv ? 'text-[#2F5E52]' : (isSend ? 'text-[#C25C3B]' : 'text-[#2C2621]')}">${formatMoneyCode(tr.amount, c.currency)}${krwHint}</span>
+                  </div>`;
+                }).join('');
+            return `<div class="space-y-1">${rows}</div>`;
+          }).join('<div class="my-1.5 border-t border-[#EAE1D5]"></div>');
+          return `
+            <div class="card border border-[#D4DFEE] bg-[#F6F9FD] p-3.5 space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5">
+                  <span class="text-xs font-extrabold text-[#2C4A76]">친구 정산 요약</span>
+                  <span class="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-[#4A6FA5]">더치페이 ${settlement.totalSplitCount}건</span>
+                </div>
+                <button type="button" id="btn-copy-settlement" class="rounded-lg border border-[#C7D7EB] bg-white px-2.5 py-1 text-[10px] font-bold text-[#3C6196]">정산 내역 복사</button>
+              </div>
+              ${blocks}
+              <p class="text-[10px] text-[#6D7E96]">위 통계·차트·일평균은 모두 <b>내 몫 기준</b>으로 집계됩니다.</p>
+            </div>
+          `;
+        })() : ''}
 
         <!-- Category-First Compact Statistics Card -->
         <div id="exp-stats-card" class="card p-3.5 space-y-2.5">
@@ -4372,6 +4550,7 @@ ${text}`;
           if (window.lucide) lucide.createIcons();
         });
       });
+      el.querySelector('#btn-copy-settlement')?.addEventListener('click', copySettlementText);
       el.querySelector('#btn-export-exp-csv')?.addEventListener('click', exportExpensesCSV);
       el.querySelector('#btn-copy-exp-txt')?.addEventListener('click', copyExpensesText);
       function bindExpenseRowActions(container) {
@@ -5310,6 +5489,46 @@ ${text}`;
             <input type="checkbox" name="isPrepaid" ${ex.isPrepaid ? 'checked' : ''} class="h-3.5 w-3.5 accent-[#D97757]" />
             <span>사전 결제한 지출로 표시 (사전 지출 필터에도 함께 보임)</span>
           </label>`}
+          <div class="rounded-2xl border border-[#D4DFEE] bg-[#F6F9FD] p-3">
+            <label class="flex cursor-pointer items-center justify-between gap-2 font-bold text-[#2C4A76]">
+              <span class="inline-flex items-center gap-2">
+                <input type="checkbox" id="m-exp-dutch-enable" ${ex.isSplit ? 'checked' : ''} class="h-4 w-4 accent-[#4A6FA5]" />
+                <span>같이 낸 돈 (더치페이 · 정산)</span>
+              </span>
+              <span class="text-[10px] font-semibold text-[#6D7E96]">기본 2명</span>
+            </label>
+            <div id="m-exp-dutch-fields" class="mt-2.5 space-y-2 ${ex.isSplit ? '' : 'hidden'}">
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label class="mb-1 block text-[10px] font-bold text-[#4A6FA5]">누가 결제했나요?</label>
+                  <select id="m-exp-payer" class="w-full rounded-xl border border-[#C7D7EB] bg-white px-2.5 py-1.5 text-xs font-bold text-[#2C2621] outline-none">
+                    ${getTripMembers().map(m => `<option value="${escapeHtml(m)}" ${(ex.payer || '나') === m ? 'selected' : ''}>${escapeHtml(m)}</option>`).join('')}
+                  </select>
+                </div>
+                <div>
+                  <label class="mb-1 block text-[10px] font-bold text-[#4A6FA5]">내 몫 (직접 수정 가능)</label>
+                  <input id="m-exp-my-share" type="number" step="any" min="0" value="${ex.isSplit && ex.myShare !== undefined ? ex.myShare : ''}" placeholder="자동 계산" class="w-full rounded-xl border border-[#C7D7EB] bg-white px-2.5 py-1.5 text-right text-xs font-extrabold text-[#2C2621] outline-none" />
+                </div>
+              </div>
+              <div>
+                <div class="mb-1 flex items-center justify-between">
+                  <span class="text-[10px] font-bold text-[#4A6FA5]">함께 나눌 사람</span>
+                  <button type="button" id="m-exp-dutch-equal-btn" class="rounded-md bg-[#4A6FA5] px-2 py-0.5 text-[10px] font-bold text-white">1/N 자동 계산</button>
+                </div>
+                <div id="m-exp-dutch-members" class="flex flex-wrap gap-1.5">
+                  ${getTripMembers().map(m => {
+                    const savedParts = Array.isArray(ex.splitParticipants) && ex.splitParticipants.length > 0 ? ex.splitParticipants : [getTripMembers()[0], getTripMembers()[1]];
+                    const checked = savedParts.includes(m);
+                    return `<label class="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#C7D7EB] bg-white px-2.5 py-1 text-[11px] font-bold text-[#2C2621]">
+                      <input type="checkbox" data-dutch-member="${escapeHtml(m)}" ${checked ? 'checked' : ''} class="h-3 w-3 accent-[#4A6FA5]" />
+                      <span>${escapeHtml(m)}</span>
+                    </label>`;
+                  }).join('')}
+                </div>
+              </div>
+              <p id="m-exp-dutch-preview" class="text-[10px] font-semibold text-[#3C6196]"></p>
+            </div>
+          </div>
           <div>
             <label class="mb-1 block font-bold text-[#5C5148]">메모</label>
             <input name="memo" value="${escapeHtml(ex.memo || '')}" placeholder="선택 입력" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] px-3 py-2 text-sm outline-none" />
@@ -5643,6 +5862,61 @@ ${text}`;
         updateSplitPreview();
         updateFxPreview();
       });
+      const dutchChk = document.getElementById('m-exp-dutch-enable');
+      const dutchFields = document.getElementById('m-exp-dutch-fields');
+      const dutchPayerSel = document.getElementById('m-exp-payer');
+      const dutchMyShareInp = document.getElementById('m-exp-my-share');
+      const dutchPreview = document.getElementById('m-exp-dutch-preview');
+      let dutchMode = ex.splitMode === 'custom' ? 'custom' : 'equal';
+      const getSelectedDutchMembers = () => [...document.querySelectorAll('[data-dutch-member]:checked')].map(el => el.dataset.dutchMember);
+      const calcEqualMyShare = () => {
+        const amt = Number(amtInput ? amtInput.value : 0) || 0;
+        const curSel = document.getElementById('m-exp-currency');
+        const cCode = curSel ? curSel.value : localCur;
+        const isInt = cCode === 'JPY' || cCode === 'KRW';
+        const parts = getSelectedDutchMembers();
+        if (amt <= 0 || parts.length === 0) return 0;
+        if (!parts.includes('나')) return 0;
+        const base = isInt ? Math.floor(amt / parts.length) : Math.floor((amt / parts.length) * 100) / 100;
+        const rem = isInt ? Math.round(amt - base * parts.length) : Math.round((amt - base * parts.length) * 100) / 100;
+        const payer = dutchPayerSel ? dutchPayerSel.value : '나';
+        const remOwner = parts.includes(payer) ? payer : parts[0];
+        return remOwner === '나' ? (isInt ? Math.round(base + rem) : Math.round((base + rem) * 100) / 100) : base;
+      };
+      const updateDutchPreview = (recalc = false) => {
+        if (!dutchChk || !dutchPreview) return;
+        const amt = Number(amtInput ? amtInput.value : 0) || 0;
+        const curSel = document.getElementById('m-exp-currency');
+        const cCode = curSel ? curSel.value : localCur;
+        const parts = getSelectedDutchMembers();
+        const payer = dutchPayerSel ? dutchPayerSel.value : '나';
+        if (recalc && dutchMode === 'equal' && dutchMyShareInp) {
+          dutchMyShareInp.value = amt > 0 ? calcEqualMyShare() : '';
+        }
+        const my = Number(dutchMyShareInp ? dutchMyShareInp.value : 0) || 0;
+        const other = Math.max(0, Math.round((amt - my) * 100) / 100);
+        if (parts.length === 0) {
+          dutchPreview.textContent = '함께 나눌 사람을 1명 이상 선택해 주세요.';
+        } else {
+          dutchPreview.textContent = `결제: ${payer} · 내 몫 ${formatMoneyCode(my, cCode)} · 정산 대상 ${formatMoneyCode(other, cCode)} (${parts.length}명)`;
+        }
+      };
+      dutchChk?.addEventListener('change', () => {
+        dutchFields?.classList.toggle('hidden', !dutchChk.checked);
+        if (dutchChk.checked) updateDutchPreview(true);
+      });
+      document.getElementById('m-exp-dutch-equal-btn')?.addEventListener('click', () => {
+        dutchMode = 'equal';
+        updateDutchPreview(true);
+      });
+      dutchPayerSel?.addEventListener('change', () => updateDutchPreview(dutchMode === 'equal'));
+      dutchMyShareInp?.addEventListener('input', () => { dutchMode = 'custom'; updateDutchPreview(false); });
+      document.querySelectorAll('[data-dutch-member]').forEach(el => {
+        el.addEventListener('change', () => { dutchMode = 'equal'; updateDutchPreview(true); });
+      });
+      amtInput?.addEventListener('input', () => { if (dutchChk?.checked) updateDutchPreview(dutchMode === 'equal'); });
+      if (dutchChk?.checked) updateDutchPreview(dutchMode === 'equal' && !dutchMyShareInp?.value);
+
       document.getElementById('m-exp-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
@@ -5667,6 +5941,10 @@ ${text}`;
         const selectedDayVal = Number(fd.get('day'));
         const curVal = fd.get('currency') || localCur;
         const catVal = fd.get('category');
+        const isDutch = Boolean(dutchChk && dutchChk.checked);
+        const dutchParts = isDutch ? getSelectedDutchMembers() : [];
+        const dutchPayer = isDutch ? (dutchPayerSel ? dutchPayerSel.value : '나') : '나';
+        const dutchMyVal = isDutch ? Math.max(0, Math.min(amount, Number(dutchMyShareInp ? dutchMyShareInp.value : 0) || 0)) : amount;
         const data = {
           title: fd.get('title').trim(),
           currency: curVal,
@@ -5677,7 +5955,12 @@ ${text}`;
           memo: fd.get('memo').trim(),
           placeId: ex.placeId || '',
           photoId: finalPhotoId,
-          photo: finalInlinePhoto
+          photo: finalInlinePhoto,
+          isSplit: isDutch && dutchParts.length >= 1,
+          payer: dutchPayer,
+          splitMode: dutchMode,
+          splitParticipants: dutchParts,
+          myShare: isDutch ? dutchMyVal : amount
         };
         state.trip.lastExpCurrency = curVal;
         state.trip.lastExpDay = selectedDayVal;
@@ -5895,7 +6178,7 @@ ${text}`;
       const t = state.trip;
       openModal(`
         <div class="mb-4 flex items-center justify-between">
-          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v40</span></h3>
+          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v41</span></h3>
           <button type="button" id="m-close" class="text-[#7C7065]"><i data-lucide="x" class="h-5 w-5"></i></button>
         </div>
         <form id="m-set-form" class="space-y-3 text-xs">
@@ -5945,11 +6228,15 @@ ${text}`;
             <div>
               <label class="mb-1 block text-[11px] font-bold text-[#5C5148]">Gemini API 키</label>
               <input name="geminiKey" type="password" value="${escapeHtml(getGeminiApiKey())}" placeholder="AQ..." autocomplete="off" class="w-full rounded-xl border border-[#E8DFD3] bg-white px-3 py-2 text-xs outline-none" />
-              <p class="mt-1 text-[10px] text-[#7C7065]">Google AI Studio의 AQ. 시작 키 전체를 붙여넣어 주세요. (v40: 영수증 품목별 나누어 저장 추가)</p>
+              <p class="mt-1 text-[10px] text-[#7C7065]">Google AI Studio의 AQ. 시작 키 전체를 붙여넣어 주세요. (v41: 더치페이 · 결제자 · 정산 요약 추가)</p>
             </div>
             <div>
               <label class="mb-1 block text-[11px] font-bold text-[#5C5148]">내 식성 / 알레르기 조건 (메뉴판 분석용)</label>
               <input name="dietNotes" value="${escapeHtml(getDietNotes())}" placeholder="예: 갑각류 알레르기, 고수 제외, 매운 음식 선호" class="w-full rounded-xl border border-[#E8DFD3] bg-white px-3 py-2 text-xs outline-none" />
+            </div>
+            <div>
+              <label class="mb-1 block text-[11px] font-bold text-[#5C5148]">동행 참여자 (더치페이·정산용, 쉼표로 구분)</label>
+              <input name="members" value="${escapeHtml(getTripMembers().join(', '))}" placeholder="나, 친구" class="w-full rounded-xl border border-[#E8DFD3] bg-white px-3 py-2 text-xs outline-none" />
             </div>
           </div>
           <div class="space-y-2 rounded-2xl border border-[#E8D7B8] bg-[#FDF7EC] p-3">
@@ -6061,6 +6348,11 @@ ${text}`;
         state.trip.taxFreeMin = Math.max(0, Number(fd.get('taxFreeMin')) || 0);
         setGeminiApiKey(String(fd.get('geminiKey') || ''));
         setDietNotes(String(fd.get('dietNotes') || ''));
+        const memList = String(fd.get('members') || '').split(',').map(x => x.trim()).filter(Boolean);
+        const uniqMem = [];
+        memList.forEach(n => { if (!uniqMem.includes(n)) uniqMem.push(n); });
+        if (!uniqMem.includes('나')) uniqMem.unshift('나');
+        state.trip.members = uniqMem.length >= 2 ? uniqMem : ['나', '친구'];
         state.trip.isSample = false;
         saveState();
         closeModal();
