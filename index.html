@@ -3318,21 +3318,24 @@ ${text}`;
       const areas = ['전체', ...new Set(state.places.map(p => p.area).filter(Boolean))];
       const totalDays = Math.max(1, Number(state.trip.days) || 4);
 
-      const filtered = state.places.filter(p => {
-        if (p.repeatOf) return false;
-        if (!ui.showHidden && p.hidden) return false;
-        if (ui.showHidden && !p.hidden) return false;
-        if (ui.placeCategory !== '전체' && p.category !== ui.placeCategory) return false;
-        if (ui.placeArea !== '전체' && p.area !== ui.placeArea) return false;
-        if (ui.onlyNear && !(Number(p.walkMin) > 0 && Number(p.walkMin) <= 10)) return false;
-        if (ui.onlyUnassigned && getPlaceDays(p).length > 0) return false;
-        if (ui.placeSearch.trim()) {
-          const q = ui.placeSearch.trim().toLowerCase();
-          const hay = `${p.name} ${p.category} ${p.area} ${p.memo} ${p.nearby}`.toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
-        return true;
-      });
+      function getFilteredPlaces() {
+        return state.places.filter(p => {
+          if (p.repeatOf) return false;
+          if (!ui.showHidden && p.hidden) return false;
+          if (ui.showHidden && !p.hidden) return false;
+          if (ui.placeCategory !== '전체' && p.category !== ui.placeCategory) return false;
+          if (ui.placeArea !== '전체' && p.area !== ui.placeArea) return false;
+          if (ui.onlyNear && !(Number(p.walkMin) > 0 && Number(p.walkMin) <= 10)) return false;
+          if (ui.onlyUnassigned && getPlaceDays(p).length > 0) return false;
+          if (ui.placeSearch.trim()) {
+            const q = ui.placeSearch.trim().toLowerCase();
+            const hay = `${p.name} ${p.category} ${p.area} ${p.memo} ${p.nearby}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+      }
+      const filtered = getFilteredPlaces();
 
       const catButtons = ['전체', ...CATEGORIES].map(cat => {
         const active = ui.placeCategory === cat;
@@ -3341,9 +3344,10 @@ ${text}`;
 
       const areaOptions = areas.map(a => `<option value="${escapeHtml(a)}" ${ui.placeArea === a ? 'selected' : ''}>${a === '전체' ? '모든 지역' : escapeHtml(a)}</option>`).join('');
 
-      const cardsHtml = filtered.length === 0
+      function buildPlaceCardsHtml(rows) {
+        return rows.length === 0
         ? `<div class="card py-12 text-center text-sm text-[#7C7065]">조건에 맞는 장소가 없어요.</div>`
-        : filtered.map(p => {
+        : rows.map(p => {
             const st = CAT_STYLE[p.category] || { bg: 'bg-[#F4EFE7]', text: 'text-[#5C5148]' };
             const isNear = Number(p.walkMin) > 0 && Number(p.walkMin) <= 10;
             const mapHref = p.mapUrl || mapsSearchUrl(p.name, state.trip.destination);
@@ -3389,6 +3393,8 @@ ${text}`;
               </div>
             `;
           }).join('');
+      }
+      const cardsHtml = buildPlaceCardsHtml(filtered);
 
       el.innerHTML = `
         <div class="flex items-center gap-2">
@@ -3415,20 +3421,81 @@ ${text}`;
         </div>
 
         <div class="flex items-center justify-between px-1 text-xs font-semibold text-[#7C7065]">
-          <span>표시 중 ${filtered.length}곳</span>
-          <span>전체 ${state.places.filter(p => !p.hidden).length}곳</span>
+          <span id="places-showing-count">표시 중 ${filtered.length}곳</span>
+          <span>전체 ${state.places.filter(p => !p.hidden && !p.repeatOf).length}곳</span>
         </div>
 
-        <div class="space-y-3">${cardsHtml}</div>
+        <div id="places-cards-wrap" class="space-y-3">${cardsHtml}</div>
       `;
+
+      function bindPlaceCardEvents(scope) {
+        scope.querySelectorAll('[data-assign-place]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const p = state.places.find(x => x.id === btn.dataset.assignPlace);
+            if (!p) return;
+            const d = Number(btn.dataset.assignDay);
+            const added = togglePlaceDay(p, d);
+            saveState();
+            renderAll();
+            showToast(added ? `DAY${d} 일정에 추가했어요` : `DAY${d} 일정에서 뺐어요`);
+          });
+        });
+        hydratePlacePhotos(scope);
+        scope.querySelectorAll('[data-view-place-photo]').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            const p = state.places.find(x => x.id === btn.dataset.viewPlacePhoto);
+            if (!p) return;
+            const src = p.photoId ? await idbGetPhoto(p.photoId) : p.photo;
+            if (src) openPhotoViewer(src, p.name);
+            else showToast('저장된 사진을 찾을 수 없어요');
+          });
+        });
+        scope.querySelectorAll('[data-edit-place]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const p = state.places.find(x => x.id === btn.dataset.editPlace);
+            if (p) openPlaceModal(p);
+          });
+        });
+        scope.querySelectorAll('[data-toggle-hide]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const p = state.places.find(x => x.id === btn.dataset.toggleHide);
+            if (!p) return;
+            p.hidden = !p.hidden;
+            saveState();
+            renderAll();
+            showToast(p.hidden ? '장소를 숨겼어요' : '숨김을 해제했어요');
+          });
+        });
+        scope.querySelectorAll('[data-delete-place]').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            const id = btn.dataset.deletePlace;
+            const target = state.places.find(x => x.id === id);
+            openConfirmModal('장소를 삭제할까요?', target ? `'${target.name}'이(가) 일정과 목록에서 삭제됩니다.` : '', async () => {
+              if (target && target.photoId) await idbDeletePhoto(target.photoId);
+              state.places = state.places.filter(x => x.id !== id && x.repeatOf !== id);
+              saveState();
+              renderAll();
+              showToast('장소를 삭제했어요');
+            });
+          });
+        });
+      }
+
+      const applyPlaceSearchOnly = () => {
+        const rows = getFilteredPlaces();
+        const cntEl = el.querySelector('#places-showing-count');
+        const wrapEl = el.querySelector('#places-cards-wrap');
+        if (cntEl) cntEl.textContent = `표시 중 ${rows.length}곳`;
+        if (wrapEl) {
+          wrapEl.innerHTML = buildPlaceCardsHtml(rows);
+          bindPlaceCardEvents(wrapEl);
+        }
+        if (window.lucide) lucide.createIcons();
+      };
 
       el.querySelector('#place-search-input').addEventListener('input', (e) => {
         ui.placeSearch = e.target.value;
-        const cursor = e.target.selectionStart;
-        renderPlaces();
-        if (window.lucide) lucide.createIcons();
-        const inp = document.getElementById('place-search-input');
-        if (inp) { inp.focus(); inp.setSelectionRange(cursor, cursor); }
+        applyPlaceSearchOnly();
       });
       el.querySelector('#btn-add-place').addEventListener('click', () => openPlaceModal(null));
       el.querySelectorAll('[data-place-cat]').forEach(btn => {
@@ -3447,57 +3514,7 @@ ${text}`;
       el.querySelector('#chk-unassigned').addEventListener('change', (e) => { ui.onlyUnassigned = e.target.checked; renderPlaces(); if (window.lucide) lucide.createIcons(); });
       el.querySelector('#chk-hidden').addEventListener('change', (e) => { ui.showHidden = e.target.checked; renderPlaces(); if (window.lucide) lucide.createIcons(); });
 
-      el.querySelectorAll('[data-assign-place]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const p = state.places.find(x => x.id === btn.dataset.assignPlace);
-          if (!p) return;
-          const d = Number(btn.dataset.assignDay);
-          const added = togglePlaceDay(p, d);
-          saveState();
-          renderAll();
-          showToast(added ? `DAY${d} 일정에 추가했어요` : `DAY${d} 일정에서 뺐어요`);
-        });
-      });
-      hydratePlacePhotos(el);
-      el.querySelectorAll('[data-view-place-photo]').forEach(btn => {
-        btn.addEventListener('click', async () => {
-          const p = state.places.find(x => x.id === btn.dataset.viewPlacePhoto);
-          if (!p) return;
-          const src = p.photoId ? await idbGetPhoto(p.photoId) : p.photo;
-          if (src) openPhotoViewer(src, p.name);
-          else showToast('저장된 사진을 찾을 수 없어요');
-        });
-      });
-      el.querySelectorAll('[data-edit-place]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const p = state.places.find(x => x.id === btn.dataset.editPlace);
-          if (p) openPlaceModal(p);
-        });
-      });
-      el.querySelectorAll('[data-toggle-hide]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const p = state.places.find(x => x.id === btn.dataset.toggleHide);
-          if (!p) return;
-          p.hidden = !p.hidden;
-          saveState();
-          renderAll();
-          showToast(p.hidden ? '장소를 숨겼어요' : '숨김을 해제했어요');
-        });
-      });
-      el.querySelectorAll('[data-delete-place]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const id = btn.dataset.deletePlace;
-          const p = state.places.find(x => x.id === id);
-          if (!p) return;
-          openConfirmModal(`'${p.name}' 장소를 삭제할까요?`, '장소 목록과 배정된 일정에서 함께 삭제됩니다.', async () => {
-            if (p.photoId) await idbDeletePhoto(p.photoId);
-            state.places = state.places.filter(x => x.id !== id);
-            saveState();
-            renderAll();
-            showToast('장소를 삭제했어요');
-          });
-        });
-      });
+      bindPlaceCardEvents(el);
     }
 
     /* ---------------- TAB 3: SCHEDULE ---------------- */
@@ -3528,7 +3545,7 @@ ${text}`;
             const trOptions = TRANSPORTS.map(t => `<option value="${t}" ${p.transportToNext === t ? 'selected' : ''}>${t}</option>`).join('');
 
             const linkedExpenses = state.expenses.filter(e =>
-              Number(e.day) === ui.selectedDay && (e.placeId === p.id || (!e.placeId && e.title === p.name))
+              Number(e.day) === ui.selectedDay && (e.placeId === p.id || (!p.repeatOf && !e.placeId && e.title === p.name))
             );
             const linkedExpensesHtml = linkedExpenses.length === 0 ? '' : `
                 <div class="ml-5 space-y-1.5 border-l-2 border-[#E8CFC4] pl-3">
@@ -3576,8 +3593,8 @@ ${text}`;
                           <button type="button" data-sch-dup="${p.id}" title="같은 날에 한 번 더 넣기" class="flex h-7 w-7 items-center justify-center rounded-lg bg-[#F2F6FC] text-[#4A6FA5]">
                             <i data-lucide="copy-plus" class="h-3.5 w-3.5"></i>
                           </button>
-                          <button type="button" data-sch-to-backup="${p.id}" title="예비 후보(플랜 B)로 이동" class="flex h-7 w-7 items-center justify-center rounded-lg bg-[#F4EFE7] text-[#5C5148]">
-                            <i data-lucide="bookmark" class="h-3.5 w-3.5"></i>
+                          <button type="button" data-sch-to-backup="${p.id}" title="예비 후보(플랜 B)로 이동" class="flex h-7 w-7 items-center justify-center rounded-lg bg-[#E8F2EF] text-[11px] font-extrabold text-[#2F5E52]">
+                            B
                           </button>
                           <button type="button" data-sch-remove="${p.id}" title="일정에서 빼기" class="flex h-7 w-7 items-center justify-center rounded-lg bg-[#F4EFE7] text-[#B85450]">
                             <i data-lucide="x" class="h-3.5 w-3.5"></i>
@@ -3641,12 +3658,12 @@ ${text}`;
           return `
             <details id="sch-backup-drawer" ${openAttr} class="card overflow-hidden">
               <summary class="flex cursor-pointer list-none items-center justify-between px-4 py-3 text-xs font-extrabold text-[#5C5148] hover:bg-[#FAF7F2]">
-                <span class="inline-flex items-center gap-1.5"><i data-lucide="bookmark" class="h-4 w-4 text-[#4F7A6E]"></i>예비 후보 (플랜 B) <span class="rounded-full bg-[#E8F2EF] px-2 py-0.5 text-[10px] font-bold text-[#3C6A5E]">${backups.length}곳</span></span>
+                <span class="inline-flex items-center gap-1.5"><span class="inline-flex h-5 w-5 items-center justify-center rounded-md bg-[#E8F2EF] text-[11px] font-extrabold text-[#2F5E52]">B</span>예비 후보 (플랜 B) <span class="rounded-full bg-[#E8F2EF] px-2 py-0.5 text-[10px] font-bold text-[#3C6A5E]">${backups.length}곳</span></span>
                 <span class="text-[11px] font-semibold text-[#9A8E82]">눌러서 펼치기</span>
               </summary>
               <div class="border-t border-[#EAE1D5] bg-[#FAF7F2] p-3 space-y-2">
                 ${backups.length === 0
-                  ? `<p class="py-3 text-center text-[11px] text-[#7C7065]">메인 일정 카드의 책갈피 아이콘을 누르면 이곳(플랜 B)으로 내려옵니다.</p>`
+                  ? `<p class="py-3 text-center text-[11px] text-[#7C7065]">메인 일정 카드의 B 배지 버튼을 누르면 이곳(플랜 B)으로 내려옵니다.</p>`
                   : backups.map(bp => `
                     <div class="flex items-center justify-between gap-2 rounded-xl border border-[#EAE1D5] bg-white px-3 py-2">
                       <div class="min-w-0">
@@ -6187,7 +6204,7 @@ ${text}`;
       const t = state.trip;
       openModal(`
         <div class="mb-4 flex items-center justify-between">
-          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v46</span></h3>
+          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v47</span></h3>
           <button type="button" id="m-close" class="text-[#7C7065]"><i data-lucide="x" class="h-5 w-5"></i></button>
         </div>
         <form id="m-set-form" class="space-y-3 text-xs">
@@ -6237,7 +6254,7 @@ ${text}`;
             <div>
               <label class="mb-1 block text-[11px] font-bold text-[#5C5148]">Gemini API 키</label>
               <input name="geminiKey" type="password" value="${escapeHtml(getGeminiApiKey())}" placeholder="AQ..." autocomplete="off" class="w-full rounded-xl border border-[#E8DFD3] bg-white px-3 py-2 text-xs outline-none" />
-              <p class="mt-1 text-[10px] text-[#7C7065]">Google AI Studio의 AQ. 시작 키 전체를 붙여넣어 주세요. (v46: 일정 카드 상단 우측 버튼 배치 정리)</p>
+              <p class="mt-1 text-[10px] text-[#7C7065]">Google AI Studio의 AQ. 시작 키 전체를 붙여넣어 주세요. (v47: 복사 지출 분리 · B 배지 · 한글 검색 수정)</p>
             </div>
             <div>
               <label class="mb-1 block text-[11px] font-bold text-[#5C5148]">내 식성 / 알레르기 조건 (메뉴판 분석용)</label>
