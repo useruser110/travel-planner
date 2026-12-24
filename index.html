@@ -3218,7 +3218,7 @@ ${text}`;
         <!-- Single Full-Width Expense Summary Card -->
         <button type="button" data-go-tab="expenses" class="card flex w-full items-center justify-between p-4 text-left transition hover:border-[#4F7A6E]/50">
           <div>
-            <p class="text-[11px] font-semibold text-[#7C7065]">이번 여행 지출 (내 몫)</p>
+            <p class="text-[11px] font-semibold text-[#7C7065]">이번 여행 지출</p>
             <div class="mt-0.5 flex flex-wrap items-baseline gap-2">
               <p class="text-2xl font-extrabold text-[#2C2621]">${formatMoney(totalSpent)}</p>
               ${totalSpentKRWHome > 0 ? `<span class="text-xs font-bold text-[#4F7A6E]">+ ₩${Math.round(totalSpentKRWHome).toLocaleString('ko-KR')}</span>` : ''}
@@ -3590,11 +3590,11 @@ ${text}`;
                           <span class="shrink-0 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${st.bg} ${st.text}">${escapeHtml(p.category)}</span>
                         </div>
                         <div class="flex shrink-0 items-center gap-1">
-                          <button type="button" data-sch-dup="${p.id}" title="같은 날에 한 번 더 넣기" class="flex h-7 w-7 items-center justify-center rounded-lg bg-[#F2F6FC] text-[#4A6FA5]">
-                            <i data-lucide="copy-plus" class="h-3.5 w-3.5"></i>
-                          </button>
                           <button type="button" data-sch-to-backup="${p.id}" title="예비 후보(플랜 B)로 이동" class="flex h-7 w-7 items-center justify-center rounded-lg bg-[#E8F2EF] text-[11px] font-extrabold text-[#2F5E52]">
                             B
+                          </button>
+                          <button type="button" data-sch-dup="${p.id}" title="같은 날에 한 번 더 넣기" class="flex h-7 w-7 items-center justify-center rounded-lg bg-[#F2F6FC] text-[#4A6FA5]">
+                            <i data-lucide="copy-plus" class="h-3.5 w-3.5"></i>
                           </button>
                           <button type="button" data-sch-remove="${p.id}" title="일정에서 빼기" class="flex h-7 w-7 items-center justify-center rounded-lg bg-[#F4EFE7] text-[#B85450]">
                             <i data-lucide="x" class="h-3.5 w-3.5"></i>
@@ -3610,6 +3610,9 @@ ${text}`;
                         <a href="${escapeHtml(mapHref)}" target="_blank" rel="noopener noreferrer" title="구글맵 열기" class="flex h-7 items-center gap-1 rounded-lg bg-[#EBF1F8] px-2.5 text-[11px] font-bold text-[#4A6FA5]">
                           <i data-lucide="map-pin" class="h-3 w-3"></i><span>지도</span>
                         </a>
+                        ${(p.photoId || p.photo) ? `<button type="button" data-sch-photo="${p.id}" title="첨부 사진 보기" class="flex h-7 items-center gap-1 rounded-lg bg-[#EFEAF8] px-2.5 text-[11px] font-bold text-[#634EA3]">
+                          <i data-lucide="image" class="h-3 w-3"></i><span>사진</span>
+                        </button>` : ''}
                         <button type="button" data-sch-edit="${p.id}" title="수정" class="flex h-7 items-center gap-1 rounded-lg bg-[#F4EFE7] px-2.5 text-[11px] font-bold text-[#6D6257]">
                           <i data-lucide="pencil" class="h-3 w-3"></i><span>수정</span>
                         </button>
@@ -3659,7 +3662,7 @@ ${text}`;
             <details id="sch-backup-drawer" ${openAttr} class="card overflow-hidden">
               <summary class="flex cursor-pointer list-none items-center justify-between px-4 py-3 text-xs font-extrabold text-[#5C5148] hover:bg-[#FAF7F2]">
                 <span class="inline-flex items-center gap-1.5"><span class="inline-flex h-5 w-5 items-center justify-center rounded-md bg-[#E8F2EF] text-[11px] font-extrabold text-[#2F5E52]">B</span>예비 후보 (플랜 B) <span class="rounded-full bg-[#E8F2EF] px-2 py-0.5 text-[10px] font-bold text-[#3C6A5E]">${backups.length}곳</span></span>
-                <span class="text-[11px] font-semibold text-[#9A8E82]">눌러서 펼치기</span>
+                <span id="sch-backup-toggle-label" class="text-[11px] font-semibold text-[#9A8E82]">${ui.backupOpen ? '눌러서 닫기' : '눌러서 펼치기'}</span>
               </summary>
               <div class="border-t border-[#EAE1D5] bg-[#FAF7F2] p-3 space-y-2">
                 ${backups.length === 0
@@ -3880,6 +3883,15 @@ ${text}`;
           renderHome();
         });
       });
+      el.querySelectorAll('[data-sch-photo]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const p = state.places.find(x => x.id === btn.dataset.schPhoto);
+          if (!p) return;
+          const photoSrc = p.photoId ? await idbGetPhoto(p.photoId) : p.photo;
+          if (photoSrc) openPhotoViewer(photoSrc, p.name);
+          else showToast('저장된 사진을 찾을 수 없어요');
+        });
+      });
       el.querySelectorAll('[data-sch-edit]').forEach(btn => {
         btn.addEventListener('click', () => {
           const p = state.places.find(x => x.id === btn.dataset.schEdit);
@@ -3904,6 +3916,8 @@ ${text}`;
       });
       el.querySelector('#sch-backup-drawer')?.addEventListener('toggle', (ev) => {
         ui.backupOpen = ev.target.open;
+        const lbl = el.querySelector('#sch-backup-toggle-label');
+        if (lbl) lbl.textContent = ev.target.open ? '눌러서 닫기' : '눌러서 펼치기';
       });
       el.querySelectorAll('[data-sch-to-backup]').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -4914,13 +4928,24 @@ ${text}`;
           { key: 'none', label: '날짜 없음' }
         ];
 
-        const filteredTodos = state.todos.filter(t => {
-          if (ui.todoFilter === 'remain') return !t.done;
-          if (ui.todoFilter === 'pre') return t.day === -1;
-          if (ui.todoFilter === 'none') return !t.day || t.day === 0;
-          if (ui.todoFilter.startsWith('day-')) return t.day === Number(ui.todoFilter.split('-')[1]);
-          return true;
-        });
+        const todoDayRank = (d) => (d === -1 ? 0 : (d > 0 ? d : 9999));
+        const filteredTodos = state.todos
+          .map((t, idx) => ({ t, idx }))
+          .filter(({ t }) => {
+            if (ui.todoFilter === 'remain') return !t.done;
+            if (ui.todoFilter === 'pre') return t.day === -1;
+            if (ui.todoFilter === 'none') return !t.day || t.day === 0;
+            if (ui.todoFilter.startsWith('day-')) return t.day === Number(ui.todoFilter.split('-')[1]);
+            return true;
+          })
+          .sort((a, b) => {
+            const doneDiff = (a.t.done ? 1 : 0) - (b.t.done ? 1 : 0);
+            if (doneDiff !== 0) return doneDiff;
+            const dayDiff = todoDayRank(a.t.day) - todoDayRank(b.t.day);
+            if (dayDiff !== 0) return dayDiff;
+            return a.idx - b.idx;
+          })
+          .map(({ t }) => t);
 
         const dayOptions = `<option value="-1">출발 전</option>` + Array.from({ length: totalDays }, (_, i) => `<option value="${i + 1}">DAY${i + 1}</option>`).join('') + `<option value="0">날짜 없음</option>`;
 
@@ -5273,7 +5298,7 @@ ${text}`;
               <input id="m-place-photo-input" type="file" accept="image/*" class="block w-full text-[11px] text-[#5C5148] file:mr-2 file:rounded-lg file:border-0 file:bg-[#F4EFE7] file:px-3 file:py-1.5 file:text-xs file:font-bold file:text-[#5C5148]" />
               <button type="button" id="m-place-photo-clear" class="shrink-0 rounded-lg border border-[#E8DFD3] px-2 py-1 text-[11px] font-semibold text-[#B85450] ${(p.photoId || p.photo) ? '' : 'hidden'}">제거</button>
             </div>
-            <img id="m-place-photo-preview" src="${p.photo && p.photo.startsWith('data:') ? p.photo : ''}" alt="미리보기" class="mt-2 h-24 w-full rounded-xl border border-[#E8DFD3] object-cover ${(p.photo && p.photo.startsWith('data:')) ? '' : 'hidden'}" />
+            <img id="m-place-photo-preview" src="${p.photo && p.photo.startsWith('data:') ? p.photo : ''}" alt="미리보기" title="탭하여 크게 보기" class="mt-2 h-24 w-full cursor-pointer rounded-xl border border-[#E8DFD3] object-cover transition hover:opacity-90 ${(p.photo && p.photo.startsWith('data:')) ? '' : 'hidden'}" />
           </div>
           <div class="flex justify-end gap-2 pt-2">
             <button type="button" id="m-cancel" class="rounded-xl border border-[#E8DFD3] px-4 py-2 text-xs font-bold text-[#6D6257]">취소</button>
@@ -5288,6 +5313,12 @@ ${text}`;
       const placePhotoInp = document.getElementById('m-place-photo-input');
       const placePhotoPrev = document.getElementById('m-place-photo-preview');
       const placePhotoClear = document.getElementById('m-place-photo-clear');
+      placePhotoPrev.addEventListener('click', () => {
+        if (placePhotoPrev.src && !placePhotoPrev.classList.contains('hidden')) {
+          const titleEl = document.getElementById('m-place-name');
+          openPhotoViewer(placePhotoPrev.src, (titleEl && titleEl.value.trim()) || p.name || '장소 사진');
+        }
+      });
       if (pendingPlacePhotoId) {
         idbGetPhoto(pendingPlacePhotoId).then(src => {
           if (src && !removePlacePhoto && !pendingPlacePhotoData) {
@@ -6204,7 +6235,7 @@ ${text}`;
       const t = state.trip;
       openModal(`
         <div class="mb-4 flex items-center justify-between">
-          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v47</span></h3>
+          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v48</span></h3>
           <button type="button" id="m-close" class="text-[#7C7065]"><i data-lucide="x" class="h-5 w-5"></i></button>
         </div>
         <form id="m-set-form" class="space-y-3 text-xs">
@@ -6254,7 +6285,7 @@ ${text}`;
             <div>
               <label class="mb-1 block text-[11px] font-bold text-[#5C5148]">Gemini API 키</label>
               <input name="geminiKey" type="password" value="${escapeHtml(getGeminiApiKey())}" placeholder="AQ..." autocomplete="off" class="w-full rounded-xl border border-[#E8DFD3] bg-white px-3 py-2 text-xs outline-none" />
-              <p class="mt-1 text-[10px] text-[#7C7065]">Google AI Studio의 AQ. 시작 키 전체를 붙여넣어 주세요. (v47: 복사 지출 분리 · B 배지 · 한글 검색 수정)</p>
+              <p class="mt-1 text-[10px] text-[#7C7065]">Google AI Studio의 AQ. 시작 키 전체를 붙여넣어 주세요. (v48: 홈 지출 문구 · 사진 보기 · 플랜B 문구 · 버튼 순서 · 할 일 자동정렬)</p>
             </div>
             <div>
               <label class="mb-1 block text-[11px] font-bold text-[#5C5148]">내 식성 / 알레르기 조건 (메뉴판 분석용)</label>
