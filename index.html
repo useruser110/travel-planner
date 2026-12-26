@@ -1394,6 +1394,100 @@
       return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
     }
 
+    function exportPlacesOnlyJSON() {
+      const payload = {
+        type: 'travel_planner_places_only',
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        tripTitle: (state.trip && state.trip.title) || '',
+        days: Number(state.trip && state.trip.days) || 4,
+        places: state.places.map(p => ({ ...p }))
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      const now = new Date();
+      const pad = n => String(n).padStart(2, '0');
+      const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+      const safeName = ((state.trip && state.trip.title) || 'travel').replace(/[\\/:*?"<>|]/g, '_');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${safeName}_일정장소백업_${stamp}.json`;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        URL.revokeObjectURL(a.href);
+        a.remove();
+      }, 100);
+      showToast(`일정·장소 ${payload.places.length}곳을 백업했어요`);
+    }
+
+    function openPlacesImportChoiceModal(parsed) {
+      const incoming = parsed.places.map(p => {
+        const copy = { ...p };
+        if (copy.category === '장보기') copy.category = '기타';
+        return copy;
+      });
+      const existingCount = state.places.length;
+      const fileLabel = parsed.tripTitle ? `'${escapeHtml(parsed.tripTitle)}' ` : '';
+      openModal(`
+        <div class="mb-3 flex items-center justify-between">
+          <h3 class="text-base font-extrabold text-[#2C2621]">일정·장소 백업 불러오기</h3>
+          <button type="button" id="m-close" class="text-[#7C7065]"><i data-lucide="x" class="h-5 w-5"></i></button>
+        </div>
+        <div class="mb-4 rounded-xl border border-[#DAE9E4] bg-[#F2F8F6] px-3 py-2.5 text-xs text-[#2F5E52]">
+          <p class="font-bold">지출 · 할 일 · 쇼핑 데이터는 건드리지 않습니다.</p>
+          <p class="mt-1 text-[11px]">${fileLabel}백업 파일 <b>${incoming.length}곳</b> / 현재 <b>${existingCount}곳</b></p>
+        </div>
+        <div class="space-y-2">
+          <button type="button" id="m-places-merge" class="flex w-full items-center justify-between rounded-xl border border-[#E8DFD3] bg-white px-4 py-3 text-left transition hover:bg-[#FAF7F2]">
+            <div>
+              <p class="text-xs font-extrabold text-[#2C2621]">없는 장소만 추가 (병합)</p>
+              <p class="mt-0.5 text-[11px] text-[#7C7065]">기존 일정·장소는 유지하고 새 항목만 뒤에 추가합니다.</p>
+            </div>
+            <i data-lucide="plus-circle" class="h-4 w-4 shrink-0 text-[#4F7A6E]"></i>
+          </button>
+          <button type="button" id="m-places-replace" class="flex w-full items-center justify-between rounded-xl border border-[#F2CFC4] bg-[#FFF8F6] px-4 py-3 text-left transition hover:bg-[#FBECE6]">
+            <div>
+              <p class="text-xs font-extrabold text-[#C25C3B]">일정·장소만 교체</p>
+              <p class="mt-0.5 text-[11px] text-[#7C7065]">현재 일정·장소를 백업 파일 내용으로 덮어씁니다.</p>
+            </div>
+            <i data-lucide="refresh-cw" class="h-4 w-4 shrink-0 text-[#C25C3B]"></i>
+          </button>
+        </div>
+        <div class="mt-3 flex justify-end">
+          <button type="button" id="m-cancel-choice" class="rounded-xl border border-[#E8DFD3] px-4 py-2 text-xs font-bold text-[#6D6257]">취소</button>
+        </div>
+      `);
+      document.getElementById('m-close').addEventListener('click', closeModal);
+      document.getElementById('m-cancel-choice').addEventListener('click', closeModal);
+      document.getElementById('m-places-merge').addEventListener('click', () => {
+        const existingIds = new Set(state.places.map(p => p.id));
+        const existingNames = new Set(state.places.filter(p => !p.repeatOf).map(p => (p.name || '').trim()).filter(Boolean));
+        const toAdd = incoming.filter(p => {
+          if (p.id && existingIds.has(p.id)) return false;
+          if (!p.repeatOf) {
+            const nm = (p.name || '').trim();
+            if (nm && existingNames.has(nm)) return false;
+          }
+          return true;
+        });
+        toAdd.forEach(p => {
+          if (!p.id) p.id = uid('p');
+          state.places.push(p);
+        });
+        saveState();
+        closeModal();
+        renderAll();
+        showToast(toAdd.length > 0 ? `새 일정·장소 ${toAdd.length}곳을 추가했어요` : '새로 추가할 장소가 없어요');
+      });
+      document.getElementById('m-places-replace').addEventListener('click', () => {
+        state.places = incoming.map(p => ({ ...p, id: p.id || uid('p') }));
+        saveState();
+        closeModal();
+        renderAll();
+        showToast(`일정·장소 ${state.places.length}곳으로 교체했어요 (지출·할 일 유지)`);
+      });
+    }
+
     function exportFullBackupJSON() {
       const payload = JSON.stringify(store, null, 2);
       const blob = new Blob([payload], { type: 'application/json' });
@@ -6235,7 +6329,7 @@ ${text}`;
       const t = state.trip;
       openModal(`
         <div class="mb-4 flex items-center justify-between">
-          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v48</span></h3>
+          <h3 class="text-base font-extrabold text-[#2C2621]">여행 설정 <span class="ml-1 rounded bg-[#F4EFE7] px-1.5 py-0.5 text-[10px] font-bold text-[#7C7065]">v49</span></h3>
           <button type="button" id="m-close" class="text-[#7C7065]"><i data-lucide="x" class="h-5 w-5"></i></button>
         </div>
         <form id="m-set-form" class="space-y-3 text-xs">
@@ -6285,7 +6379,7 @@ ${text}`;
             <div>
               <label class="mb-1 block text-[11px] font-bold text-[#5C5148]">Gemini API 키</label>
               <input name="geminiKey" type="password" value="${escapeHtml(getGeminiApiKey())}" placeholder="AQ..." autocomplete="off" class="w-full rounded-xl border border-[#E8DFD3] bg-white px-3 py-2 text-xs outline-none" />
-              <p class="mt-1 text-[10px] text-[#7C7065]">Google AI Studio의 AQ. 시작 키 전체를 붙여넣어 주세요. (v48: 홈 지출 문구 · 사진 보기 · 플랜B 문구 · 버튼 순서 · 할 일 자동정렬)</p>
+              <p class="mt-1 text-[10px] text-[#7C7065]">Google AI Studio의 AQ. 시작 키 전체를 붙여넣어 주세요. (v49: 일정·장소만 백업 · JSON 파일 선택 · 병합/교체 선택)</p>
             </div>
             <div>
               <label class="mb-1 block text-[11px] font-bold text-[#5C5148]">내 식성 / 알레르기 조건 (메뉴판 분석용)</label>
@@ -6305,6 +6399,9 @@ ${text}`;
             <div class="flex flex-wrap gap-2 pt-0.5">
               <button type="button" id="m-full-backup-json" class="inline-flex items-center gap-1 rounded-xl bg-[#D97757] px-3 py-1.5 text-[11px] font-bold text-white hover:opacity-90">
                 <i data-lucide="download" class="h-3.5 w-3.5"></i>전체 백업(JSON)
+              </button>
+              <button type="button" id="m-places-backup-json" class="inline-flex items-center gap-1 rounded-xl bg-[#4F7A6E] px-3 py-1.5 text-[11px] font-bold text-white hover:opacity-90">
+                <i data-lucide="map-pin" class="h-3.5 w-3.5"></i>일정·장소만 백업
               </button>
               <button type="button" id="m-restore-snapshot" class="inline-flex items-center gap-1 rounded-xl border border-[#E2CFAF] bg-white px-3 py-1.5 text-[11px] font-bold text-[#6B4E1B] hover:bg-[#FAF3E6]">
                 <i data-lucide="rotate-ccw" class="h-3.5 w-3.5"></i>스냅샷 복구
@@ -6329,6 +6426,7 @@ ${text}`;
       document.getElementById('m-close').addEventListener('click', closeModal);
       document.getElementById('m-cancel').addEventListener('click', closeModal);
       document.getElementById('m-full-backup-json')?.addEventListener('click', exportFullBackupJSON);
+      document.getElementById('m-places-backup-json')?.addEventListener('click', exportPlacesOnlyJSON);
       document.getElementById('m-restore-snapshot')?.addEventListener('click', () => {
         const snap = loadAutoSnapshot();
         if (!snap) {
@@ -6564,7 +6662,14 @@ ${text}`;
           <h3 class="text-base font-extrabold text-[#2C2621]">데이터 백업 / 가져오기</h3>
           <button type="button" id="m-close" class="text-[#7C7065]"><i data-lucide="x" class="h-5 w-5"></i></button>
         </div>
-        <p class="mb-2 text-xs text-[#7C7065]">아래 JSON을 복사해 백업하거나, 다른 기기에서 백업한 JSON을 붙여 넣어 복원할 수 있어요.</p>
+        <p class="mb-2 text-xs text-[#7C7065]">아래 JSON을 복사하거나, 백업 파일을 선택해 불러올 수 있어요. (일정·장소만 백업 파일은 지출·할 일을 건드리지 않아요.)</p>
+        <div class="mb-2 flex items-center gap-2">
+          <input type="file" id="m-json-file-input" accept=".json,application/json" class="hidden" />
+          <button type="button" id="m-pick-json-file" class="inline-flex items-center gap-1.5 rounded-xl border border-[#E8DFD3] bg-white px-3 py-1.5 text-xs font-bold text-[#5C5148] hover:bg-[#FAF7F2]">
+            <i data-lucide="folder-open" class="h-3.5 w-3.5"></i>JSON 파일 선택
+          </button>
+          <span id="m-json-file-name" class="truncate text-[11px] text-[#7C7065]"></span>
+        </div>
         <textarea id="data-json-area" rows="8" class="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF7F2] p-3 font-mono text-[11px] outline-none">${escapeHtml(jsonStr)}</textarea>
         <div class="mt-3 flex flex-wrap justify-between gap-2">
           <button type="button" id="m-reset-sample" class="rounded-xl border border-[#E8DFD3] px-3 py-2 text-xs font-bold text-[#6D6257]">샘플 복원</button>
@@ -6575,6 +6680,22 @@ ${text}`;
         </div>
       `);
       document.getElementById('m-close').addEventListener('click', closeModal);
+      const jsonFileInput = document.getElementById('m-json-file-input');
+      document.getElementById('m-pick-json-file')?.addEventListener('click', () => jsonFileInput?.click());
+      jsonFileInput?.addEventListener('change', (ev) => {
+        const file = ev.target.files && ev.target.files[0];
+        if (!file) return;
+        const nameEl = document.getElementById('m-json-file-name');
+        if (nameEl) nameEl.textContent = file.name;
+        const reader = new FileReader();
+        reader.onload = () => {
+          const ta = document.getElementById('data-json-area');
+          if (ta) ta.value = String(reader.result || '');
+          showToast('파일을 읽었어요. [불러오기]를 눌러 반영해 주세요');
+        };
+        reader.onerror = () => showToast('파일을 읽지 못했어요');
+        reader.readAsText(file, 'utf-8');
+      });
       document.getElementById('m-copy-json').addEventListener('click', () => {
         const ta = document.getElementById('data-json-area');
         ta.select();
@@ -6592,7 +6713,9 @@ ${text}`;
       document.getElementById('m-import-json').addEventListener('click', () => {
         try {
           const parsed = JSON.parse(document.getElementById('data-json-area').value);
-          if (parsed && Array.isArray(parsed.trips) && parsed.trips.length > 0) {
+          if (parsed && parsed.type === 'travel_planner_places_only' && Array.isArray(parsed.places)) {
+            openPlacesImportChoiceModal(parsed);
+          } else if (parsed && Array.isArray(parsed.trips) && parsed.trips.length > 0) {
             parsed.trips = parsed.trips.map((t, i) => normalizeTripRecord(t, `trip_${i + 1}`));
             store = parsed;
             state = getActiveTrip();
